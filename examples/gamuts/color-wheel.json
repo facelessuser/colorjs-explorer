@@ -1,0 +1,20 @@
+{
+  "title": "Color Wheel",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {
+    "channel": "l",
+    "at": 0.7
+  },
+  "layers": [
+    {
+      "type": "gamut",
+      "gamut": "srgb"
+    },
+    {
+      "type": "gamut",
+      "gamut": "p3",
+      "style": "wire"
+    }
+  ]
+}

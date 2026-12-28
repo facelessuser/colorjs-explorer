@@ -1,0 +1,31 @@
+{
+  "title": "Mapping Display P3 Green",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {
+    "channel": "h",
+    "through": "color(display-p3 0 1 0)"
+  },
+  "layers": [
+    {
+      "type": "gamut",
+      "gamut": "srgb"
+    },
+    {
+      "type": "gamut",
+      "gamut": "p3",
+      "style": "wire"
+    },
+    {
+      "type": "gamut-map",
+      "colors": [
+        "color(display-p3 0 1 0)"
+      ],
+      "methods": [
+        "clip",
+        "css",
+        "raytrace"
+      ]
+    }
+  ]
+}

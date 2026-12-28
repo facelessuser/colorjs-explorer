@@ -1,0 +1,153 @@
+// Test the window, by having a browser work its controls. What it does is in `window.js`.
+//
+// This needs a browser. Without one it is skipped, except where tests are automated, as nobody would notice there.
+
+import assert from 'node:assert/strict'
+import {readFile, readdir, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {after, before, test} from 'node:test'
+import {Browser, findBrowser} from '../src/commands.js'
+import {LAYERS, Layer, parse} from '../src/fields.js'
+import {line, mark} from '../src/geometry.js'
+import {Server} from '../src/server.js'
+
+const SCRIPT = new URL('window.js', import.meta.url)
+// How long there can be no progress
+const PATIENCE = 90000
+
+function plotMadeUp(layer, scene) {
+  // Only what is asked for again tells where the slice is by now
+  const label = scene.view === '3d' ? '' : (scene.cut.at || 0).toFixed(2)
+  const color = parse(layer.mark)
+  return {marks: [mark(color, scene, {label})], lines: [line([color, parse('white')], scene)]}
+}
+
+// A kind of layer that has a bit of everything, as if someone just added it. The window doesn't know about this one,
+// other than by what it is told.
+const MADE_UP = new Layer(plotMadeUp, ['2d', '3d'], {
+  gamut: ['choice', 'p3', 'gamuts'],
+  within: ['choice', '', 'limits'],
+  mark: ['text', 'red'],
+  extra: ['bool', false]
+}, {only: {extra: ['2d']}, points: true, solid: true, follows: true, through: layer => [layer.mark]})
+
+class WindowServer extends Server {
+  // Serve the window as usual, along with what works its controls
+
+  constructor(options) {
+    super(options)
+    this.heard = () => {}
+    this.reached = 'the start'
+    this.results = null
+  }
+
+  async serve(path) {
+    if (path === '/window.js') {
+      return {page: await readFile(SCRIPT), kind: 'text/javascript'}
+    }
+    const found = await super.serve(path)
+    if (path !== '/') {
+      return found
+    }
+    // Ahead of the window, so that it sees everything
+    const first = '<script type="module" src="/app.js">'
+    const page = found.page.toString()
+    assert(page.includes(first))
+    return {...found, page: Buffer.from(page.replace(first, `<script type="module" src="/window.js"></script>${first}`))}
+  }
+
+  async answer(path, body) {
+    if (path === '/progress' || path === '/results') {
+      const data = JSON.parse(body.toString())
+      if (path === '/results') {
+        this.results = data
+      } else {
+        this.reached = data.name
+        if (process.env.VERBOSE) {
+          process.stderr.write(`${data.problem ? '✖' : '✔'} ${data.name} ${data.problem}\n`)
+        }
+      }
+      this.heard()
+      return {}
+    }
+    return super.answer(path, body)
+  }
+
+  async finished() {
+    while (!this.results) {
+      let timer = null
+      await new Promise((done, reject) => {
+        this.heard = done
+        timer = setTimeout(() => reject(new Error(`Nothing happened after: ${this.reached}`)), PATIENCE)
+      }).finally(() => clearTimeout(timer))
+    }
+    return this.results
+  }
+}
+
+function browserFor() {
+  try {
+    return findBrowser()
+  } catch (e) {
+    if (process.env.CI) {
+      throw e
+    }
+    return null
+  }
+}
+
+const found = browserFor()
+const skip = found ? false : 'There is no browser to test with'
+const names = [...(await readFile(SCRIPT, 'utf-8')).matchAll(/^ {2}async '(.+?)'\(\)/gm)].map(m => m[1])
+let [temp, folder, results] = ['', '', {}]
+
+async function work(part) {
+  // Have a browser do a part of it
+  const scenes = join(temp, part)
+  await mkdir(scenes)
+  await writeFile(join(scenes, 'taken.json'), '{"title": "taken"}')
+  const server = await new WindowServer({folder: scenes}).listen()
+  // Large enough to not have the controls below the scene
+  const browser = new Browser(found, join(temp, `profile-${part}`), `${server.url}?part=${part}`, {size: [1000, 700]})
+  try {
+    return await server.finished()
+  } finally {
+    await browser.stop()
+    await server.close()
+  }
+}
+
+before(async () => {
+  // Do everything at the same time, as it takes a while
+  if (skip) {
+    return
+  }
+  LAYERS['made-up'] = MADE_UP
+  temp = await mkdtemp(join(tmpdir(), 'explorer-test-'))
+  results = Object.assign({}, ...await Promise.all(['first', 'second', 'files'].map(work)))
+  folder = join(temp, 'files')
+})
+
+after(async () => {
+  delete LAYERS['made-up']
+  if (temp) {
+    await rm(temp, {recursive: true, force: true, maxRetries: 5})
+  }
+})
+
+for (const name of [...names, 'prepare a reload', 'carry on after a reload']) {
+  test(name, {skip}, () => assert.equal(results[name], ''))
+}
+
+test('files that were saved', {skip}, async () => {
+  const saved = {}
+  for (const name of (await readdir(folder)).filter(n => n.endsWith('.json'))) {
+    saved[name] = JSON.parse(await readFile(join(folder, name), 'utf-8'))
+  }
+  assert.deepEqual(Object.keys(saved).sort(), ['first.json', 'flat.json', 'keys.json', 'second.json', 'taken.json'])
+  assert.deepEqual([saved['first.json'].space, saved['second.json'].space], ['oklab', 'srgb'])
+  await readFile(join(folder, 'gamut', 'deep.json'))
+  // It was not replaced, as nobody agreed to that
+  assert.deepEqual(saved['taken.json'], {title: 'taken'})
+})

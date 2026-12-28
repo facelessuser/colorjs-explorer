@@ -1,0 +1,767 @@
+/* The interface is strictly achromatic so that it doesn't bias how the colors are perceived. */
+:root {
+  color-scheme: dark;
+  --bg: light-dark(#d6d6d6, #242424);
+  --raised: light-dark(#e6e6e6, #303030);
+  --field: light-dark(#f6f6f6, #1a1a1a);
+  --line: light-dark(#a8a8a8, #505050);
+  --text: light-dark(#161616, #f0f0f0);
+  --muted: light-dark(#4c4c4c, #b4b4b4);
+  --mono: ui-monospace, "SF Mono", sfmono-regular, menlo, consolas, "Roboto Mono", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  height: 100vh;
+  margin: 0;
+  color: var(--text);
+  font: 14px/1.4 "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  background: var(--raised);
+}
+
+#view {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+#view canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#under,
+#over {
+  pointer-events: none;
+}
+
+#scene {
+  cursor: grab;
+  touch-action: none;
+}
+
+#scene:active {
+  cursor: grabbing;
+}
+
+#status {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  width: max-content;
+  max-width: 90%;
+  padding: 6px 14px;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  transform: translateX(-50%);
+}
+
+#status:empty {
+  display: none;
+}
+
+#status.fading {
+  opacity: 0;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #status {
+
+    /* The animation is for when there was nothing before, the transition for when something else was fading away */
+    transition: opacity 0.2s ease-out;
+    animation: appear 0.2s ease-out;
+  }
+
+  #status.fading {
+    transition-duration: 0.4s;
+  }
+
+  #status.fading.brief {
+    transition-duration: 0.2s;
+  }
+}
+
+#probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px 8px 8px;
+  font: 12px/1.5 var(--mono);
+  white-space: pre;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+#probe i {
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+#panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 18px;
+  overflow-y: auto;
+}
+
+summary {
+  margin: 0 0 10px;
+  font-weight: 700;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+/* What went wrong should not be missed */
+details:not([open]):has(.error) > summary::after {
+  content: " (error)";
+}
+
+/* Unlike what is above it, this is not a part of the scene */
+#only-here {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+#only-here label {
+  display: block;
+  margin-bottom: 4px;
+}
+
+#finder {
+  position: relative;
+  margin-top: 8px;
+}
+
+/* This is on top of the controls, so that they stay where they are */
+#found {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  gap: 4px;
+  max-height: 60vh;
+  margin: 4px 0 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+#found button {
+  display: block;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+#found small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#found [aria-current="true"] {
+  border-color: var(--text);
+}
+
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.beside + .beside {
+  margin-top: 8px;
+}
+
+#steps {
+  display: flex;
+  gap: 2px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(84px, auto) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+}
+
+.fields .wide {
+  grid-column: 1 / -1;
+}
+
+label {
+  color: var(--muted);
+}
+
+select,
+textarea,
+button,
+input:not([type="checkbox"], [type="range"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--text);
+  font: inherit;
+  background: var(--field);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+
+select[multiple] {
+  padding: 4px;
+}
+
+textarea {
+  display: block;
+  margin-bottom: 8px;
+  font: 12px/1.45 var(--mono);
+  resize: vertical;
+}
+
+input[type="range"] {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+input[type="checkbox"] {
+  justify-self: start;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--text);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+#panel button {
+  background: var(--bg);
+}
+
+:is(select, input, textarea, button, summary, canvas):focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.weights {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 4ch;
+  gap: 4px 8px;
+  align-items: center;
+}
+
+.weights span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.weights output {
+  text-align: right;
+}
+
+.layer {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.layer header {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.layer header button {
+  width: auto;
+}
+
+#layers .handle {
+  padding: 4px 2px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: grab;
+  touch-action: none;
+}
+
+.layer:only-child .handle {
+  display: none;
+}
+
+#panel .icon {
+  flex: none;
+  width: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
+#panel .icon:enabled:hover {
+  color: var(--text);
+  background: var(--bg);
+  border-color: var(--line);
+}
+
+#layers .icon + .icon {
+  margin-left: -6px;
+}
+
+.icon svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+#layers .toggle {
+  flex: 1;
+  padding: 4px 0;
+  overflow: hidden;
+  color: var(--muted);
+  white-space: nowrap;
+  text-align: left;
+  text-overflow: ellipsis;
+  background: none;
+  border: 0;
+}
+
+.layer .toggle::before {
+  display: inline-block;
+  width: 14px;
+  color: var(--text);
+  font-size: 10px;
+  content: "\25B6";
+}
+
+.layer .toggle[aria-expanded="true"]::before {
+  content: "\25BC";
+}
+
+.layer .toggle strong {
+  color: var(--text);
+}
+
+.layer.closed header {
+  margin-bottom: 0;
+}
+
+/* What went wrong is still there */
+.layer.closed :is(.fields, .report) {
+  display: none;
+}
+
+.layer:not(.closed) .toggle span {
+  display: none;
+}
+
+/* Only show headers while a layer is moved */
+.sorting :is(.fields, .results) {
+  display: none;
+}
+
+.sorting .layer header {
+  margin-bottom: 0;
+}
+
+.sorting .layer .toggle span {
+  display: inline;
+}
+
+#layers.sorting .handle {
+  cursor: grabbing;
+}
+
+.sorting .moving {
+  background: var(--bg);
+  border-radius: 6px;
+}
+
+.report {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  font: 12px/1.45 var(--mono);
+  list-style: none;
+}
+
+.report li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.report li.plain {
+  display: block;
+}
+
+.report i {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+}
+
+.error {
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+  border: 2px dashed var(--text);
+  border-radius: 5px;
+}
+
+#actions {
+  display: grid;
+  gap: 8px;
+}
+
+#version {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+#fold {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 16px;
+  height: 56px;
+  padding: 0;
+  color: var(--muted);
+  font-size: 20px;
+  line-height: 1;
+  background: var(--raised);
+  border-right: 0;
+  border-radius: 5px 0 0 5px;
+  transform: translateY(-50%);
+}
+
+#fold:hover {
+  color: var(--text);
+}
+
+#fold::before {
+  content: "›";
+}
+
+#fold[aria-expanded="false"]::before {
+  content: "‹";
+}
+
+/* With little room, the controls are below, where they are not in the way */
+@media (min-width: 760.02px) {
+  body {
+    overflow: hidden;
+  }
+
+  /* It keeps its width, so that nothing in it moves around while it slides out of the window */
+  #panel {
+    width: 340px;
+  }
+
+  body:has(#fold[aria-expanded="false"]) {
+    grid-template-columns: minmax(0, 1fr) 0;
+  }
+
+  body:has(#fold[aria-expanded="false"]) #panel {
+    visibility: hidden;
+  }
+}
+
+@media (min-width: 760.02px) and (prefers-reduced-motion: no-preference) {
+  body.folding,
+  .folding #panel {
+    transition: 0.25s ease-in-out;
+    transition-property: grid-template-columns, visibility;
+  }
+}
+
+@media (max-width: 760px) {
+  body {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  #fold {
+    display: none;
+  }
+
+  #view {
+    height: 70vh;
+  }
+}
+
+.auto {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.auto input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.auto output {
+  min-width: 4ch;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.auto label {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.position {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.shade {
+  display: grid;
+  gap: 6px;
+}
+
+.shade label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.shade span {
+  flex: none;
+  width: 36px;
+}
+
+.tint {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.swatches {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  gap: 4px;
+}
+
+.tint:not(.several):has(i) input {
+  padding-right: 34px;
+}
+
+.several .swatches {
+  position: static;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.several .swatches:empty {
+  display: none;
+}
+
+.swatches i {
+  width: 20px;
+  height: 20px;
+  cursor: pointer;
+}
+
+.swatches i,
+#picker header i {
+  background:
+    linear-gradient(var(--shown), var(--shown)),
+    repeating-conic-gradient(#ffffff 0 25%, #a0a0a0 0 50%) 0 0 / 10px 10px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+}
+
+.swatches .picked {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.swatches .unknown {
+  background: none;
+  border: 1px dashed var(--muted);
+}
+
+#picker {
+  position: fixed;
+  z-index: 2;
+  display: grid;
+  gap: 10px;
+  width: 300px;
+  max-width: 100%;
+  max-height: calc(100vh - 16px);
+  padding: 12px;
+  overflow-y: auto;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
+}
+
+#picker header {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 56px;
+}
+
+#picker header i {
+  height: 56px;
+}
+
+#picker header output {
+  font: 12px/1.4 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+#picker p {
+  min-height: 1.4em;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#picker .rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 76px;
+  gap: 8px 10px;
+  align-items: center;
+}
+
+#picker .rows span {
+  color: var(--muted);
+}
+
+#picker input[type="number"] {
+  appearance: textfield;
+}
+
+#picker input[type="number"]::-webkit-inner-spin-button {
+  display: none;
+}
+
+#picker input[type="range"] {
+  height: 18px;
+  background:
+    var(--track, none),
+    repeating-conic-gradient(#ffffff 0 25%, #a0a0a0 0 50%) 0 0 / 10px 10px;
+  border-radius: 4px;
+  cursor: pointer;
+  appearance: none;
+}
+
+#picker input[type="range"]::-webkit-slider-thumb {
+  width: 10px;
+  height: 24px;
+  background: #ffffff;
+  border: 2px solid #202020;
+  border-radius: 4px;
+  appearance: none;
+}
+
+#picker input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 10px;
+  height: 24px;
+  background: #ffffff;
+  border: 2px solid #202020;
+  border-radius: 4px;
+}
+
+.readout {
+  display: grid;
+  gap: 2px 14px;
+  align-items: center;
+}
+
+.readout b,
+.readout .value {
+  text-align: right;
+}
+
+.readout b:first-child {
+  text-align: left;
+}
+
+#probe .readout i {
+  display: inline-block;
+  width: 14px;
+  height: 4px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-radius: 1px;
+}
+
+#probe u {
+  position: absolute;
+  width: 1px;
+  background: var(--muted);
+}

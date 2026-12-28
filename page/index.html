@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Color.js Explorer</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main id="view">
+    <canvas id="under"></canvas>
+    <canvas id="scene" tabindex="0" aria-label="3D model. Use the arrow keys to rotate, plus and minus to zoom."></canvas>
+    <canvas id="over"></canvas>
+    <div id="probe" hidden><i></i><span></span></div>
+    <div id="status" role="status">Loading…</div>
+    <button type="button" id="fold" aria-controls="panel" aria-expanded="true" title="Hide the controls"></button>
+  </main>
+  <aside id="panel">
+    <section id="files">
+      <div class="beside">
+        <label for="open">Open</label>
+        <div id="steps">
+          <button type="button" id="undo" class="icon" aria-label="Undo" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3l-3 3 3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6"/></svg>
+          </button>
+          <button type="button" id="redo" class="icon" aria-label="Redo" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 3l3 3-3 3M13.5 6h-7a3.75 3.75 0 0 0 0 7.5H10"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="beside">
+        <select id="open"></select>
+        <button type="button" id="reset" class="icon" title="Reset to how the scene was saved" aria-label="Reset">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3v3.5h3.5M3.3 6.5a5 5 0 1 1-.25 2.5"/></svg>
+        </button>
+      </div>
+      <div id="finder">
+        <input type="search" id="search" placeholder="Search" aria-label="Search scenes" autocomplete="off" spellcheck="false">
+        <ul id="found" tabindex="-1" hidden></ul>
+      </div>
+    </section>
+    <details data-name="scene" open>
+      <summary>Scene</summary>
+      <div id="basics" class="fields"></div>
+    </details>
+    <details data-name="layers" open>
+      <summary>Layers</summary>
+      <div id="layers"></div>
+      <label for="add">Add a layer</label>
+      <select id="add"></select>
+    </details>
+    <details data-name="cut" open>
+      <summary id="cut-title">Cut open</summary>
+      <div id="cut" class="fields"></div>
+    </details>
+    <details data-name="drawing">
+      <summary>Drawing</summary>
+      <div id="drawing" class="fields"></div>
+      <div id="only-here">
+        <label for="upscale">Upscale (this window)</label>
+        <select id="upscale" title="Draws lines and text larger, only in this window">
+          <option value="">To fit the window</option>
+          <option value="1">Off</option>
+          <option>1.25</option>
+          <option>1.5</option>
+          <option>1.75</option>
+          <option>2</option>
+          <option>2.5</option>
+          <option>3</option>
+        </select>
+      </div>
+    </details>
+    <details data-name="json">
+      <summary>Scene as JSON</summary>
+      <textarea id="json" rows="16" spellcheck="false" aria-label="Scene as JSON"></textarea>
+      <button type="button" id="apply">Apply JSON</button>
+    </details>
+    <section id="actions">
+      <button type="button" id="save-image">Save image</button>
+      <button type="button" id="save-scene">Save scene</button>
+      <button type="button" id="save-as" hidden>Save scene as…</button>
+      <button type="button" id="copy">Copy command</button>
+    </section>
+    <footer id="version"></footer>
+  </aside>
+</body>
+</html>

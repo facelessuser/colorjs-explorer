@@ -1,0 +1,580 @@
+// Draws what is in 3D: solids, everything in and around them, and the grid and walls behind them
+
+import {AXES, MONO, TAU, THEMES, angle, blend, clamp, css, dot, gray, tidy} from '/common.js'
+import {center, segments, slice, strike, weave} from '/geometry.js'
+
+// How much room the title takes at the top
+const TITLE = 56
+// How much room there is between what can be plotted and the grid and walls around it
+const PADDING = 0.08
+
+// Whether a gamut is filled in where it is cut
+export const faced = ({type, style, face}) => type === 'slice' || style === 'solid' || (style === 'wire' && face)
+
+export class Spatial {
+  constructor(renderer) {
+    this.renderer = renderer
+    this.padding = PADDING
+    this.marks = renderer.buffer('mark')
+    // Everything else that was created for a scene
+    this.buffers = []
+    this.elements = new Map()
+    this.built = false
+    // The plane that the scene is cut at
+    this.cut = null
+  }
+
+  reset() {
+    this.built = false
+  }
+
+  // ---- Preparing ----
+
+  buffer(...args) {
+    const buffer = this.renderer.buffer(...args)
+    this.buffers.push(buffer)
+    return buffer
+  }
+
+  build() {
+    // Create everything that is drawn
+
+    const {renderer, renderer: {solids, slices, lines, markSets}} = this
+    if (!this.built) {
+      this.built = true
+      this.buffers.forEach(b => renderer.release(b))
+      this.buffers = []
+      for (const s of solids) {
+        const {was, topology} = s
+        if (!this.elements.has(topology)) {
+          this.elements.set(topology, renderer.elements(topology.faces))
+        }
+        const wire = (p, c) => s.layer.style === 'wire' ? segments(topology.wire, p, c) : new Float32Array(0)
+        s.mesh = this.buffer('solid', weave(s.position, s.color), was && weave(was.position, was.color))
+        s.wire = this.buffer('line', wire(s.position, s.color), was && wire(was.position, was.color))
+      }
+      for (const s of [...solids, ...slices]) {
+        s.cap = this.buffer('solid')
+        s.contour = this.buffer('line')
+      }
+      lines.forEach(l => { l.buffer = this.buffer('line', l.data, l.was) })
+      const join = get => new Float32Array(markSets.flatMap(m => [...get(m)]))
+      renderer.upload(this.marks, join(m => m.data), markSets.some(m => m.was) ? join(m => m.was || m.data) : null)
+    }
+    for (const s of slices) {
+      // Slices can be moved, without having to get everything again
+      if (s.opened !== s.at) {
+        s.opened = s.at
+        this.open(s, renderer.plane(s.at))
+        s.center = center(s.capData)
+      }
+    }
+  }
+
+  settle() {
+    // Put everything where it belongs
+    [...this.buffers, this.marks].forEach(b => this.renderer.still(b))
+  }
+
+  open(solid, cut) {
+    // Close a solid where it has been cut, and outline it
+    const {cap, outline} = slice(solid, cut, faced(solid.layer))
+    if (cap) {
+      solid.capData = cap
+      this.renderer.upload(solid.cap, cap)
+    }
+    this.renderer.upload(solid.contour, outline)
+  }
+
+  prepare(width, height) {
+    this.build()
+    this.cut = this.renderer.plane()
+    this.look(width, height)
+  }
+
+  refit() {
+    // Take on another camera before it is drawn
+    if (this.renderer.view) {
+      const {width, height} = this.renderer.view
+      this.look(width, height)
+    }
+  }
+
+  // ---- Camera ----
+
+  look(width, height) {
+    const {renderer} = this
+    const {camera, projection} = renderer.scene
+    const {distance} = camera
+    const yaw = camera.azimuth * Math.PI / 180
+    const pitch = camera.elevation * Math.PI / 180
+    const flat = projection === 'orthographic'
+    const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)]
+    const right = [-Math.sin(yaw), Math.cos(yaw), 0]
+    const up = [
+      back[1] * right[2] - back[2] * right[1],
+      back[2] * right[0] - back[0] * right[2],
+      back[0] * right[1] - back[1] * right[0]
+    ]
+    const {to, was} = renderer.target
+    const target = was ? blend(was, to, renderer.morph) : to
+    const eye = back.map((v, d) => v * distance + target[d])
+    // Fit the scene to the narrowest side
+    const tall = height - renderer.foot
+    const sy = 3.4 * Math.min(1, width / tall) * tall / height
+    const sx = sy * height / width
+    const [near, far] = [0.1, 100]
+    const rows = [[...right.map(v => v * sx), 0], [...up.map(v => v * sy), 0]]
+    if (flat) {
+      // Depth is relative to the middle of the scene
+      rows.push([...back.map(v => -v / 10 * distance), 0], [0, 0, 0, distance])
+    } else {
+      const k = (far + near) / (far - near)
+      rows.push([...back.map(v => -v * k), distance * k - 2 * far * near / (far - near)], [...back.map(v => -v), distance])
+    }
+    rows.forEach(r => { r[3] -= dot(r, target) })
+    let lift = 0
+    const raise = by => {
+      lift += by
+      rows[1] = rows[1].map((v, i) => v + by * rows[3][i])
+    }
+    // Move it up to the middle of what is left of the height
+    raise(renderer.foot / height)
+    const project = p => {
+      const w = dot(rows[3], p) + rows[3][3]
+      return [((dot(rows[0], p) + rows[0][3]) / w + 1) / 2 * width, (1 - (dot(rows[1], p) + rows[1][3]) / w) / 2 * height, w]
+    }
+    const ray = (x, y) => {
+      const nx = (x / width * 2 - 1) / sx
+      const ny = (1 - y / height * 2 - lift) / sy
+      return flat ?
+        [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
+        [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
+    }
+    renderer.view = {width, height, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
+    if (renderer.scene.title && camera.elevation < 0) {
+      // The grid is on top, so keep what is written around it out of the title, unless it takes more than a bit
+      const highest = Math.min(...this.signs().map(({point}) => project(point))
+        .filter(([, , w]) => w > 0.1)
+        .map(([, y]) => y))
+      raise(-clamp(TITLE - highest, 0, TITLE * 1.5) / height * 2)
+    }
+    const matrix = new Float32Array(16)
+    rows.forEach((r, i) => r.forEach((v, j) => { matrix[j * 4 + i] = v }))
+    renderer.view.matrix = matrix
+  }
+
+  // ---- Axes ----
+
+  ticks(d) {
+    const {lo, hi, steps} = this.renderer.fit
+    const count = Math.round((hi[d] - lo[d]) / steps[d])
+    return Array.from({length: count + 1}, (_, n) => Number((lo[d] + n * steps[d]).toPrecision(6)))
+  }
+
+  ground() {
+    // The grid is always behind everything, which is above it when seen from below
+    const {fit: {lo, hi}, scene: {camera}} = this.renderer
+    const along = (v, d) => this.renderer.along(v, d)
+    return camera.elevation < 0 ? along(hi[2], 2) + PADDING : along(lo[2], 2) - PADDING
+  }
+
+  edges() {
+    // Where the grid and the walls end along every axis, which is a bit further out than the last ticks
+    const {lo, hi} = this.renderer.fit
+    const along = (v, d) => this.renderer.along(v, d)
+    return AXES.map(d => [along(lo[d], d) - PADDING, along(hi[d], d) + PADDING])
+  }
+
+  drawGrid(pen) {
+    const {fit, scene: {walls}, view: {project, back}} = this.renderer
+    const along = (v, d) => this.renderer.along(v, d)
+    const z = this.ground()
+    const NEAR = 0.1
+    const trace = (points, joined = false) => {
+      // Leave out what is behind the camera
+      let last = null
+      let drawing = joined
+      for (const p of points) {
+        const [x, y, w] = project(p)
+        if (last && (w > NEAR) !== (last.w > NEAR)) {
+          const t = (NEAR - last.w) / (w - last.w)
+          const [cx, cy] = project(blend(last.p, p, t))
+          pen[drawing ? 'lineTo' : 'moveTo'](cx, cy)
+          drawing = joined || w > NEAR
+        }
+        if (w > NEAR) {
+          pen[drawing ? 'lineTo' : 'moveTo'](x, y)
+          drawing = true
+        }
+        last = {p, w}
+      }
+    }
+    const sides = this.edges()
+    // Walls go from the grid to the other end
+    const ends = sides[2]
+    const levels = this.ticks(2).map(t => along(t, 2))
+    const lines = []
+    const outlines = []
+    if (fit.kind === 'polar') {
+      const [, reach] = sides[0]
+      const at = (a, r, h = z) => [r * Math.cos(a), r * Math.sin(a), h]
+      const arc = (r, from, to, h = z) => Array.from({length: 121}, (_, k) => at(from + (to - from) * k / 120, r, h))
+      const ring = r => arc(r, 0, TAU)
+      lines.push(...this.ticks(0).filter(v => v > 0)
+        .map(t => ring(along(t, 0))))
+      lines.push(...Array.from({length: 12}, (_, k) => [at(0, 0), at(k / 12 * TAU, reach)]))
+      outlines.push(ring(reach))
+      if (walls) {
+        // Half of a cylinder, on the side that is away from the camera
+        const from = Math.atan2(back[1], back[0]) + TAU / 4
+        const to = from + TAU / 2
+        outlines.push([...arc(reach, from, to, ends[0]), ...arc(reach, to, from, ends[1]), at(from, reach, ends[0])])
+        lines.push(...levels.map(h => arc(reach, from, to, h)))
+        lines.push(...[from, to].map(a => ends.map(h => at(a, reach, h))))
+        for (let k = Math.ceil(from / TAU * 12); k <= to / TAU * 12; k++) {
+          lines.push(ends.map(h => at(k / 12 * TAU, reach, h)))
+        }
+      }
+    } else {
+      const [[x0, x1], [y0, y1]] = sides
+      lines.push(...this.ticks(0).map(t => [[along(t, 0), y0, z], [along(t, 0), y1, z]]))
+      lines.push(...this.ticks(1).map(t => [[x0, along(t, 1), z], [x1, along(t, 1), z]]))
+      outlines.push([[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z], [x0, y0, z]])
+      for (const d of walls ? [0, 1] : []) {
+        // The two sides that are away from the camera
+        const far = sides[d][back[d] > 0 ? 0 : 1]
+        const at = (v, h) => d ? [v, far, h] : [far, v, h]
+        const [a, b] = sides[1 - d]
+        outlines.push([at(a, ends[0]), at(b, ends[0]), at(b, ends[1]), at(a, ends[1]), at(a, ends[0])])
+        lines.push(...levels.map(h => [at(a, h), at(b, h)]))
+        lines.push(...this.ticks(1 - d).map(t => ends.map(h => at(along(t, 1 - d), h))))
+      }
+    }
+    const {fill, grid, alpha, line} = this.renderer.board(0.35, 2)
+    pen.save()
+    if (fill) {
+      pen.fillStyle = fill
+      for (const o of outlines) {
+        pen.beginPath()
+        trace(o, true)
+        pen.fill()
+      }
+    }
+    pen.strokeStyle = grid
+    pen.globalAlpha = alpha
+    pen.lineWidth = line
+    pen.beginPath()
+    lines.forEach(l => trace(l))
+    pen.stroke()
+    pen.restore()
+  }
+
+  signs() {
+    // Everything that is written around the grid, and where
+
+    const {fit, layout: {names, turn}, view: {back}} = this.renderer
+    const along = (v, d) => this.renderer.along(v, d)
+    const z = this.ground()
+    const list = []
+    const write = (text, point, strong = false) => list.push({text, point, strong})
+    if (fit.kind === 'polar') {
+      const [, reach] = this.edges()[0]
+      const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
+      for (let k = 0; k < 12; k++) {
+        write(angle(k / 12 * turn, turn), ring(k / 12 * TAU, reach * 1.1))
+      }
+      // Name the channels on the side that faces the camera
+      const a = Math.atan2(back[1], back[0])
+      write(names[0], ring(a, reach * 1.27), true)
+      const spoke = Math.round((a + 0.75) / (TAU / 12)) * TAU / 12
+      this.ticks(0).filter(v => v > 0)
+        .slice(0, -1)
+        .forEach(t => write(tidy(t), ring(spoke, along(t, 0))))
+      write(names[1], ring(spoke + 0.13, (reach - PADDING) * 0.93), true)
+    } else {
+      const [x, y] = this.edges()
+      const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
+      const out = near.map(Math.sign)
+      this.ticks(0).forEach(t => write(tidy(t), [along(t, 0), near[1] + out[1] * 0.12, z]))
+      this.ticks(1).forEach(t => write(tidy(t), [near[0] + out[0] * 0.12, along(t, 1), z]))
+      write(names[0], [(x[0] + x[1]) / 2, near[1] + out[1] * 0.32, z], true)
+      write(names[1], [near[0] + out[0] * 0.32, (y[0] + y[1]) / 2, z], true)
+    }
+    return list
+  }
+
+  drawAxes(pen) {
+    const {fit, layout: {names}, scene: {theme: name, walls}, view: {project, right}} = this.renderer
+    const along = (v, d) => this.renderer.along(v, d)
+    const theme = THEMES[name]
+    const z = this.ground()
+    this.drawGrid(pen)
+    pen.textAlign = 'center'
+    const taken = []
+    for (const {text, point, strong} of this.signs()) {
+      const [x, y, w] = project(point)
+      if (w > 0.1) {
+        pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
+        pen.fillStyle = gray(strong ? theme.text : theme.muted)
+        pen.fillText(text, x, y)
+        taken.push([x - pen.measureText(text).width / 2, x + pen.measureText(text).width / 2, y])
+      }
+    }
+
+    let corner = null
+    if (fit.kind === 'polar') {
+      const [, reach] = this.edges()[0]
+      corner = [0, 1].map(d => -right[d] * reach * (walls ? 1 : 1.2))
+    } else {
+      const [x, y] = this.edges()
+      // The corner that is furthest left, where it can't cover the solid
+      corner = x.flatMap(a => y.map(b => [a, b])).sort((a, b) => project([...a, 0])[0] - project([...b, 0])[0])[0]
+    }
+
+    const [bottom, top] = this.edges()[2]
+    const [x0, y0] = project([...corner, bottom])
+    const [x1, y1] = project([...corner, top])
+    // Looking straight down, there is no height to label
+    if (Math.hypot(x1 - x0, y1 - y0) > 60) {
+      const marks = this.ticks(2).map(t => [t, ...project([...corner, along(t, 2)])])
+      pen.strokeStyle = gray(theme.muted)
+      pen.lineWidth = 1
+      pen.beginPath()
+      pen.moveTo(x0, y0)
+      pen.lineTo(x1, y1)
+      for (const [, x, y] of marks) {
+        pen.moveTo(x, y)
+        pen.lineTo(x - 5, y)
+      }
+      if (!walls) {
+        // Otherwise, the edge of a wall is right there
+        pen.stroke()
+      }
+      pen.font = `12px ${MONO}`
+      pen.fillStyle = gray(theme.muted)
+      pen.textAlign = 'right'
+      marks.forEach(([t, x, y]) => {
+        // Go past what is already there
+        const {width} = pen.measureText(tidy(t))
+        const other = walls && taken.find(([a, b, line]) => a < x - 5 && b > x - 13 - width && Math.abs(line - y) < 13)
+        pen.fillText(tidy(t), other ? other[0] - 8 : x - 9, y)
+      })
+      pen.font = `700 15px ${MONO}`
+      pen.fillStyle = gray(theme.text)
+      pen.textAlign = 'center'
+      // On the side that is away from the grid
+      pen.fillText(names[2], z > 0 ? x0 : x1, z > 0 ? y0 + 16 : y1 - 16)
+    }
+  }
+
+  // ---- Drawing ----
+
+  drawShapes() {
+    const {renderer, renderer: {gl, scene}, cut} = this
+    const {text} = THEMES[scene.theme]
+    const ink = [text, text, text, 1]
+    // Lines have the colors that they go through, unless they stand for something else
+    const own = l => l.tint ? [...l.tint, 1] : l.plain ? ink : null
+    const paint = (...args) => renderer.paint(...args)
+
+    const solid = renderer.bySize.filter(s => s.layer.style === 'solid')
+    const opaque = solid.filter(s => s.layer.opacity === 1)
+    const clear = solid.filter(s => s.layer.opacity < 1)
+    const wires = renderer.bySize.filter(s => s.layer.style === 'wire')
+    const clouds = renderer.bySize.filter(s => s.layer.style === 'cloud')
+    const shade = scene.shading ? 1 : 0
+    const tint = s => s.tint ? [...s.tint, 1] : null
+    const fill = (s, look) => paint(
+      s.mesh, {elements: this.elements.get(s.topology), tint: tint(s), clip: cut, ...look}
+    )
+
+    opaque.forEach(s => fill(s, {shade}))
+    clouds.filter(s => s.layer.opacity === 1).forEach(
+      s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s), clip: cut})
+    )
+
+    if (cut) {
+      const key = cut.join()
+      gl.enable(gl.POLYGON_OFFSET_FILL)
+      renderer.bySize.forEach((s, i) => {
+        // It takes too long to fill in a solid for every frame, so wait until it stops
+        if (s.was) {
+          return
+        }
+        if (s.cutKey !== key) {
+          s.cutKey = key
+          this.open(s, cut)
+        }
+        // Every cut is on the same plane, so stack them with the smallest on top
+        gl.polygonOffset(-i, -i * 2)
+        paint(s.cap, {tint: tint(s), alpha: s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2, write: true})
+      })
+      gl.disable(gl.POLYGON_OFFSET_FILL)
+      // The face of a solid is enough when it is the only one, but wires don't have a face
+      const outlined = renderer.solids.length > 1 ? ['solid', 'wire'] : ['wire']
+      renderer.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(
+        s => paint(s.contour, {line: 1.5 * s.thick, tint: ink})
+      )
+    }
+
+    this.drawSlices(paint, tint, ink)
+
+    if (scene.xray) {
+      // What is plotted can be seen through solids, but only faintly
+      gl.enable(gl.STENCIL_TEST)
+      gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
+      gl.stencilFunc(gl.EQUAL, 0, 0xff)
+      for (const l of renderer.lines) {
+        // Pieces of a line overlap, so only allow a pixel to be drawn on once
+        gl.clear(gl.STENCIL_BUFFER_BIT)
+        paint(l.buffer, {line: l.width * l.thick, round: 1, hidden: true, alpha: 0.4, tint: own(l)})
+      }
+      gl.disable(gl.STENCIL_TEST)
+      paint(this.marks, {mode: gl.POINTS, hidden: true, alpha: 0.45})
+    }
+    renderer.lines.forEach(l => paint(l.buffer, {line: l.width * l.thick, round: 1, tint: own(l)}))
+    paint(this.marks, {mode: gl.POINTS})
+    this.drawClouds(clouds.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1).reverse(), paint, tint)
+
+    // Draw what is seen through from back to front
+    gl.enable(gl.CULL_FACE)
+    const halves = (list, inside) => list.forEach(s => {
+      gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
+      fill(s, {shade, alpha: s.layer.opacity, write: false})
+    })
+    // Gamuts are around each other, and around surfaces, which are next to each other, or around the same color
+    const around = clear.filter(s => !s.round)
+    halves(around, true)
+    for (const list of this.nested(clear.filter(s => s.round))) {
+      halves(list, true)
+      halves([...list].reverse(), false)
+    }
+    halves([...around].reverse(), false)
+    gl.disable(gl.CULL_FACE)
+
+    for (const s of wires) {
+      const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35], clip: cut}
+      if (scene.xray) {
+        paint(s.wire, {...look, alpha: 0.12 * s.layer.opacity, hidden: true})
+      }
+      paint(s.wire, {...look, alpha: 0.6 * s.layer.opacity, write: false})
+      fill(s, {alpha: 0.06 * s.layer.opacity, write: false})
+    }
+  }
+
+  nested(surfaces) {
+    // Group surfaces by the color that they are around, from back to front, with the largest of each first
+    const {back} = this.renderer.view
+    const groups = new Map()
+    for (const s of surfaces) {
+      // The first point of the lattice is in the middle
+      const middle = s.position.slice(0, 3)
+      const key = middle.join()
+      if (!groups.has(key)) {
+        groups.set(key, {depth: dot(back, middle), list: []})
+      }
+      groups.get(key).list.push(s)
+    }
+    return [...groups.values()].sort((a, b) => a.depth - b.depth).map(g => g.list)
+  }
+
+  drawClouds(clouds, paint, tint) {
+    // Draw points that can be seen through, with the smallest cloud first
+
+    const {gl} = this.renderer
+    for (const s of clouds) {
+      // There are so many points that all of them together would still be solid, so only have those in front
+      const look = {mode: gl.POINTS, size: 2.6, tint: tint(s), alpha: s.layer.opacity, clip: this.cut}
+      gl.colorMask(false, false, false, false)
+      paint(s.mesh, {...look, write: true})
+      gl.colorMask(true, true, true, true)
+      // Several can be in the same place
+      gl.clear(gl.STENCIL_BUFFER_BIT)
+      gl.enable(gl.STENCIL_TEST)
+      paint(s.mesh, look)
+      gl.disable(gl.STENCIL_TEST)
+    }
+  }
+
+  drawSlices(paint, tint, ink) {
+    // Draw what is inside of everything else, which the cut of the scene has nothing to do with
+
+    const {gl, solids, slices, view: {back}} = this.renderer
+    const shown = slices.filter(s => !s.waits)
+    const depth = s => dot(back, s.center)
+    // Those that can be seen through are last, from back to front
+    const clear = shown.filter(s => s.layer.opacity < 1).sort((a, b) => depth(a) - depth(b))
+    gl.enable(gl.POLYGON_OFFSET_FILL)
+    for (const s of [...shown.filter(o => o.layer.opacity === 1), ...clear]) {
+      // Several can be in the same place, and so can the cut, so have the smallest on top
+      const i = solids.length + slices.indexOf(s)
+      gl.polygonOffset(-i, -i * 2)
+      paint(s.cap, {tint: tint(s), alpha: s.layer.opacity, write: true})
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL)
+    shown.forEach(s => paint(s.contour, {line: 1.5 * s.thick, tint: ink}))
+  }
+
+  drawText(px) {
+    const {renderer} = this
+    this.drawAxes(renderer.pen(renderer.under, px))
+    renderer.drawNames(renderer.pen(renderer.over, px))
+  }
+
+  // ---- Picking ----
+
+  pick(x, y) {
+    // Find the closest visible color on an opaque solid
+
+    const {renderer} = this
+    const found = this.strike(...renderer.view.ray(x, y))
+    if (!found) {
+      return null
+    }
+    const {at, corners, weights, target: {colors, shift}} = found
+    const rgb = AXES.map(d => clamp(corners.reduce((sum, c, i) => sum + colors[c + shift + d] * weights[i], 0), 0, 1))
+    return {point: renderer.fromScene(at), color: css(rgb, renderer.scene.display)}
+  }
+
+  canName(x, y, depth, spot) {
+    // Whether something can be named. Without its color, a name would seem to belong to what is in front.
+    return depth > 0.1 && (this.renderer.scene.xray || !this.covered(spot))
+  }
+
+  covered(spot) {
+    // Check if something opaque is in front of a spot, other than what it is right on
+
+    const {projection} = this.renderer.scene
+    const {eye, back} = this.renderer.view
+    const toward = projection === 'orthographic' ? back : AXES.map(d => eye[d] - spot[d])
+    const far = Math.hypot(...toward)
+    const unit = AXES.map(d => toward[d] / far)
+    return Boolean(this.strike(
+      AXES.map(d => spot[d] + unit[d] * 0.02), unit, projection === 'orthographic' ? Infinity : far
+    ))
+  }
+
+  strike(origin, direction, within = null) {
+    // Find the closest place on something opaque that a ray gets to, or any that is within a distance
+
+    const {solids, slices} = this.renderer
+    const cut = this.renderer.plane()
+    const targets = []
+    const face = ({capData}) => targets.push({list: capData, stride: 6, colors: capData, shift: 3})
+    for (const s of solids) {
+      if (!faced(s.layer) || s.layer.opacity < 1) {
+        continue
+      }
+      // Only the cut of a wire can have a face
+      if (s.layer.style === 'solid') {
+        targets.push({list: s.position, stride: 3, faces: s.topology.faces, clip: true, colors: s.color, shift: 0})
+      }
+      if (cut && s.capData) {
+        face(s)
+      }
+    }
+    slices.filter(s => !s.waits && s.layer.opacity === 1 && s.capData).forEach(face)
+    return strike(targets, origin, direction, {cut, within})
+  }
+}

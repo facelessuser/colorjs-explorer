@@ -1,0 +1,42 @@
+{
+  "title": "ΔE 2000 in Oklab",
+  "space": "oklab",
+  "proportions": "true",
+  "camera": {
+    "azimuth": 35,
+    "elevation": 20,
+    "distance": 4.3
+  },
+  "layers": [
+    {
+      "type": "delta-e",
+      "colors": [
+        "#c02020",
+        "#20a030",
+        "#2030c0",
+        "#d0c020",
+        "#20b0c0",
+        "#b020b0",
+        "#808080",
+        "#303030",
+        "#d0d0d0",
+        "#e08040",
+        "#8050c0",
+        "#60c080",
+        "#e090b0",
+        "#604020"
+      ],
+      "distances": [
+        6
+      ],
+      "opacity": 1,
+      "labels": false
+    },
+    {
+      "type": "gamut",
+      "gamut": "srgb",
+      "style": "wire",
+      "opacity": 0.5
+    }
+  ]
+}

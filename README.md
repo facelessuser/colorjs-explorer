@@ -1,0 +1,68 @@
+# Color.js Explorer
+
+An environment to explore color spaces with [Color.js](https://github.com/color-js/color.js), and to regenerate what is
+found from the command line. It is [ColorAide Explorer](https://github.com/facelessuser/coloraide-explorer) with all of
+its color math replaced. It needs Node 22 or later, and a browser.
+
+```
+npm install
+```
+
+```
+node src/cli.js explore                       # Open the window
+node src/cli.js explore mine.json             # Open a scene, creating it when saved
+node src/cli.js explore --scenes examples     # Start with the examples
+node src/cli.js render mine.json -o mine.png  # Draw a scene without a window
+```
+
+`--color` uses another copy of Color.js, such as a checkout with a change that is not released yet:
+
+```
+node src/cli.js explore --color ../color.js
+node src/cli.js render mine.json -o after.png --color ../color.js
+```
+
+It is read when the tool starts, so start it again after changing something.
+
+What is shown is a scene, which is a small JSON file:
+
+```json
+{
+  "space": "oklch",
+  "cut": {"channel": "h", "at": 30},
+  "camera": {"azimuth": 300, "elevation": 20},
+  "layers": [
+    {"type": "gamut", "gamut": "srgb"},
+    {"type": "gamut", "gamut": "p3", "style": "wire"},
+    {"type": "gamut-map", "colors": ["color(display-p3 0 1 0)"], "methods": ["clip", "css", "raytrace"]}
+  ]
+}
+```
+
+| Layer | Views | What it shows |
+| --- | --- | --- |
+| `gamut` | 3D, 2D, CIE | All colors of a gamut |
+| `slice` | 3D | A slice through a gamut |
+| `colors` | 3D, 2D, CIE | Colors, which can be connected |
+| `interpolate` | 3D, 2D, CIE, channels | What `range()` and `steps()` do |
+| `gamut-map` | 3D, 2D, CIE | Where `toGamut()` takes colors |
+| `mapped` | 2D | Everything on a slice after `toGamut()` |
+| `gamut-sweep` | mapping | How much each method of `toGamut()` changes, for every hue or any other channel |
+| `delta-e` | 3D, 2D, CIE | Everything that is just as different from a color, for each `deltaE()` |
+| `spectral-locus` | 3D, 2D | Where single wavelengths are |
+| `white-points` | CIE | The white points that Color.js has |
+
+What is different from ColorAide Explorer, and what was left out, is in [NOTES.md](NOTES.md).
+
+## Development
+
+```
+npm test
+npm run lint
+```
+
+`tests/window.test.js` has a browser work the controls of the window. It is skipped if there is no browser.
+
+## License
+
+MIT

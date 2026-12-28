@@ -1,0 +1,29 @@
+{
+  "title": "Gamut Comparison",
+  "view": "cie",
+  "layers": [
+    {
+      "type": "gamut",
+      "gamut": "srgb"
+    },
+    {
+      "type": "gamut",
+      "gamut": "p3"
+    },
+    {
+      "type": "gamut",
+      "gamut": "rec2020"
+    },
+    {
+      "type": "gamut",
+      "gamut": "prophoto"
+    },
+    {
+      "type": "white-points",
+      "whites": [
+        "D65",
+        "D50"
+      ]
+    }
+  ]
+}

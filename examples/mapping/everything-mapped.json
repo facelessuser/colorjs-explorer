@@ -1,0 +1,20 @@
+{
+  "title": "Everything Mapped to sRGB",
+  "view": "2d",
+  "space": "oklch",
+  "cut": {
+    "channel": "h",
+    "at": 150
+  },
+  "layers": [
+    {
+      "type": "mapped",
+      "method": "css"
+    },
+    {
+      "type": "gamut",
+      "gamut": "srgb",
+      "style": "wire"
+    }
+  ]
+}

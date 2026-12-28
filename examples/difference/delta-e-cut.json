@@ -1,0 +1,29 @@
+{
+  "title": "ΔE 2000 in CIELab",
+  "space": "lab-d65",
+  "proportions": "true",
+  "cut": {
+    "channel": "l",
+    "through": "#c06070"
+  },
+  "camera": {
+    "azimuth": 60,
+    "elevation": 45,
+    "distance": 1.6,
+    "focus": "#c06070"
+  },
+  "layers": [
+    {
+      "type": "delta-e",
+      "colors": [
+        "#c06070"
+      ],
+      "distances": [
+        5,
+        10,
+        15
+      ],
+      "opacity": 1
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "title": "Shorter and Longer Hues",
+  "view": "channels",
+  "space": "oklch",
+  "size": [
+    800,
+    900
+  ],
+  "layers": [
+    {
+      "type": "interpolate",
+      "colors": [
+        "orange",
+        "rebeccapurple",
+        "lime"
+      ],
+      "space": "oklch",
+      "hue": "shorter"
+    },
+    {
+      "type": "interpolate",
+      "colors": [
+        "orange",
+        "rebeccapurple",
+        "lime"
+      ],
+      "space": "oklch",
+      "hue": "longer"
+    }
+  ]
+}

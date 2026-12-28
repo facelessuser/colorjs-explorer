@@ -1,0 +1,34 @@
+{
+  "title": "Just as Different",
+  "view": "2d",
+  "space": "lab-d65",
+  "cut": {
+    "channel": "l"
+  },
+  "layers": [
+    {
+      "type": "gamut",
+      "gamut": "srgb"
+    },
+    {
+      "type": "delta-e",
+      "colors": [
+        "#5080c0"
+      ],
+      "method": "2000",
+      "distances": [
+        10
+      ]
+    },
+    {
+      "type": "delta-e",
+      "colors": [
+        "#5080c0"
+      ],
+      "method": "76",
+      "distances": [
+        10
+      ]
+    }
+  ]
+}

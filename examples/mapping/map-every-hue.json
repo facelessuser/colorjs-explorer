@@ -1,0 +1,15 @@
+{
+  "title": "Mapping Every Hue",
+  "view": "mapping",
+  "layers": [
+    {
+      "type": "gamut-sweep",
+      "methods": [
+        "clip",
+        "css",
+        "raytrace",
+        "oklch.c"
+      ]
+    }
+  ]
+}
