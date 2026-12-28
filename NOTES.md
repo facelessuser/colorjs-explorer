@@ -68,6 +68,7 @@ Also, `deltaE2000` warns with "the unthinkable has happened" whenever a coordina
 
 ## Ideas
 
-- A layer or chart for `contrast()`, as Color.js has several algorithms and ColorAide Explorer has nothing like it.
+- A layer or chart for `contrast()`. Both libraries have contrast functions, Color.js with more algorithms, but neither
+  explorer shows them yet.
 - Comparing two versions of Color.js in one scene, instead of rendering it twice.
 - Color spaces that are not a part of Color.js, by loading a module that registers them.
