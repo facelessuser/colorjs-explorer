@@ -1522,7 +1522,12 @@ async function refresh({animate = true, dragging = false} = {}) {
   const id = ++latest
   busy = true
   // Don't flicker if it won't take long
-  const slow = setTimeout(() => status(WORKING), 250)
+  const slow = setTimeout(() => {
+    // Nobody would take it away again if something newer is already done
+    if (id === latest) {
+      status(WORKING)
+    }
+  }, 250)
   const keys = state.layers.map(identify)
   // There is nothing in between two slices
   const still = state.view !== '3d' || renderer.is2D
