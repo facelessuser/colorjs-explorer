@@ -102,7 +102,8 @@ function browserFor() {
 const found = browserFor()
 const skip = found ? false : 'There is no browser to test with'
 const names = [...(await readFile(SCRIPT, 'utf-8')).matchAll(/^ {2}async '(.+?)'\(\)/gm)].map(m => m[1])
-let [temp, folder, results] = ['', '', {}]
+const results = {}
+let [temp, folder] = ['', '']
 
 async function work(part) {
   // Have a browser do a part of it
@@ -122,13 +123,21 @@ async function work(part) {
 }
 
 before(async () => {
-  // Do everything at the same time, as it takes a while
+  // Do everything at the same time, as it takes a while. Without a graphics card, several browsers are too much, and
+  // lose what they draw with.
   if (skip) {
     return
   }
   LAYERS['made-up'] = MADE_UP
   temp = await mkdtemp(join(tmpdir(), 'explorer-test-'))
-  results = Object.assign({}, ...await Promise.all(['first', 'second', 'files'].map(work)))
+  const parts = ['first', 'second', 'files']
+  if (process.env.CI) {
+    for (const part of parts) {
+      Object.assign(results, await work(part))
+    }
+  } else {
+    Object.assign(results, ...await Promise.all(parts.map(work)))
+  }
   folder = join(temp, 'files')
 })
 

@@ -37,7 +37,7 @@ jobs:
         npm ci
     - name: Tests
       run: |
-        npm test
+        npm run test:ci
 
   lint:
     runs-on: ubuntu-latest

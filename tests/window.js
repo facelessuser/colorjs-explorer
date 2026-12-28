@@ -1367,6 +1367,11 @@ async function reloaded(before) {
 }
 
 async function attempt(name, test, results) {
+  if (drawn()?.gl.isContextLost()) {
+    // There is no way back from this, and waiting for every test to fail takes minutes
+    results[name] = 'There is nothing to draw with anymore'
+    return
+  }
   problems.length = 0
   try {
     await test()
