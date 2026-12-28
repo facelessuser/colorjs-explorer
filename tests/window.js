@@ -92,7 +92,8 @@ async function settle() {
   let last = null
   await until(() => {
     const now = JSON.stringify([drawn().scene, $('json').value, $('status').textContent])
-    if (waiting || $('status').matches('.fading') || drawn().moving || (drawn().is2D && !drawn().stage.frame) || now !== last) {
+    const busy = waiting || $('status').textContent === 'Working…' || $('status').matches('.fading')
+    if (busy || drawn().moving || (drawn().is2D && !drawn().stage.frame) || now !== last) {
       since = performance.now()
     }
     last = now
@@ -1367,9 +1368,11 @@ async function reloaded(before) {
 }
 
 async function attempt(name, test, results) {
-  if (drawn()?.gl.isContextLost()) {
-    // There is no way back from this, and waiting for every test to fail takes minutes
-    results[name] = 'There is nothing to draw with anymore'
+  // There is no way back from this, and waiting for every test to fail takes minutes. `window.test.js` knows the text.
+  const lost = () => drawn()?.gl.isContextLost()
+  const LOST = 'There is nothing to draw with anymore'
+  if (lost()) {
+    results[name] = LOST
     return
   }
   problems.length = 0
@@ -1378,7 +1381,7 @@ async function attempt(name, test, results) {
     same(problems, [], 'problems')
     results[name] = ''
   } catch (e) {
-    results[name] = [e.message, ...problems].join('\n')
+    results[name] = lost() ? LOST : [e.message, ...problems].join('\n')
   }
 }
 

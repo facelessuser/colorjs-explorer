@@ -12,6 +12,8 @@ import {LAYERS, Layer, parse} from '../src/fields.js'
 import {line, mark} from '../src/geometry.js'
 import {Server} from '../src/server.js'
 
+// What it says if there are no graphics anymore
+const LOST = 'There is nothing to draw with anymore'
 const SCRIPT = new URL('window.js', import.meta.url)
 // How many seconds the window can take for something. Where tests are automated, there is no graphics card.
 const LIMIT = process.env.CI ? 60 : 10
@@ -105,21 +107,29 @@ const names = [...(await readFile(SCRIPT, 'utf-8')).matchAll(/^ {2}async '(.+?)'
 const results = {}
 let [temp, folder] = ['', '']
 
-async function work(part) {
+async function attempt(part, software) {
   // Have a browser do a part of it
   const scenes = join(temp, part)
+  await rm(scenes, {recursive: true, force: true})
   await mkdir(scenes)
   await writeFile(join(scenes, 'taken.json'), '{"title": "taken"}')
   const server = await new WindowServer({folder: scenes}).listen()
   // Large enough to not have the controls below the scene
   const url = `${server.url}?part=${part}&limit=${LIMIT}`
-  const browser = new Browser(found, join(temp, `profile-${part}`), url, {size: [1000, 700]})
+  const profile = join(temp, `profile-${part}${software ? '-software' : ''}`)
+  const browser = new Browser(found, profile, url, {software, size: [1000, 700]})
   try {
     return await server.finished()
   } finally {
     await browser.stop()
     await server.close()
   }
+}
+
+async function work(part) {
+  // If the graphics card cannot be used, start over without it, like `render` does
+  const done = await attempt(part, false)
+  return Object.values(done).includes(LOST) ? attempt(part, true) : done
 }
 
 before(async () => {
