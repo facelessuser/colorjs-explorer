@@ -13,8 +13,10 @@ import {line, mark} from '../src/geometry.js'
 import {Server} from '../src/server.js'
 
 const SCRIPT = new URL('window.js', import.meta.url)
-// How long there can be no progress
-const PATIENCE = 90000
+// How many seconds the window can take for something. Where tests are automated, there is no graphics card.
+const LIMIT = process.env.CI ? 60 : 10
+// How long there can be no progress, a single test waiting for many things
+const PATIENCE = process.env.CI ? 240000 : 90000
 
 function plotMadeUp(layer, scene) {
   // Only what is asked for again tells where the slice is by now
@@ -109,7 +111,8 @@ async function work(part) {
   await writeFile(join(scenes, 'taken.json'), '{"title": "taken"}')
   const server = await new WindowServer({folder: scenes}).listen()
   // Large enough to not have the controls below the scene
-  const browser = new Browser(found, join(temp, `profile-${part}`), `${server.url}?part=${part}`, {size: [1000, 700]})
+  const url = `${server.url}?part=${part}&limit=${LIMIT}`
+  const browser = new Browser(found, join(temp, `profile-${part}`), url, {size: [1000, 700]})
   try {
     return await server.finished()
   } finally {
@@ -132,7 +135,8 @@ before(async () => {
 after(async () => {
   delete LAYERS['made-up']
   if (temp) {
-    await rm(temp, {recursive: true, force: true, maxRetries: 5})
+    // The browser may still be tidying up when it is stopped
+    await rm(temp, {recursive: true, force: true, maxRetries: 5}).catch(() => {})
   }
 })
 

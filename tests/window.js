@@ -56,8 +56,11 @@ function same(value, expected, text) {
 
 const near = (a, b, text, off = 1e-6) => check(Math.abs(a - b) <= off, `${text}: ${a} should be ${b}`)
 
+// How many seconds something can take, as not every machine is as fast
+const LIMIT = Number(new URLSearchParams(location.search).get('limit'))
+
 async function until(test, text) {
-  const end = performance.now() + 10000
+  const end = performance.now() + LIMIT * 1000
   while (performance.now() < end) {
     if (test()) {
       return
