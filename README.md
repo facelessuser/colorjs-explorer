@@ -4,6 +4,8 @@ An environment to explore color spaces with [Color.js](https://github.com/color-
 found from the command line. It is [ColorAide Explorer](https://github.com/facelessuser/coloraide-explorer) with all of
 its color math replaced. It needs Node 26 or later, and a browser.
 
+![The window, with slices of sRGB inside the wires of Display P3 in 3D and its controls](images/screenshot.png)
+
 ```
 npm install
 ```
