@@ -2,7 +2,7 @@
 
 An environment to explore color spaces with [Color.js](https://github.com/color-js/color.js), and to regenerate what is
 found from the command line. It is [ColorAide Explorer](https://github.com/facelessuser/coloraide-explorer) with all of
-its color math replaced. It needs Node 22 or later, and a browser.
+its color math replaced. It needs Node 26 or later, and a browser.
 
 ```
 npm install

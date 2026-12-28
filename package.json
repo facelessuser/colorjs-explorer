@@ -17,7 +17,7 @@
     "lint": "eslint . && stylelint \"page/**/*.css\""
   },
   "engines": {
-    "node": ">= 22"
+    "node": ">= 26"
   },
   "dependencies": {
     "colorjs.io": "^0.7.1"
