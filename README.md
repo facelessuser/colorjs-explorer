@@ -50,6 +50,7 @@ What is shown is a scene, which is a small JSON file:
 | `gamut-map` | 3D, 2D, CIE | Where `toGamut()` takes colors |
 | `mapped` | 2D | Everything on a slice after `toGamut()` |
 | `gamut-sweep` | mapping | How much each method of `toGamut()` changes, for every hue or any other channel |
+| `contrast` | contrast | How much text stands out from a background, for each algorithm of `contrast()` |
 | `delta-e` | 3D, 2D, CIE | Everything that is just as different from a color, for each `deltaE()` |
 | `spectral-locus` | 3D, 2D | Where single wavelengths are |
 | `white-points` | CIE | The white points that Color.js has |

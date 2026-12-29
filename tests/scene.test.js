@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {after, test} from 'node:test'
-import {read, values} from '../src/color.js'
+import {reaches, tame} from '../src/charts.js'
+import {CONTRASTS, contrast, read, values} from '../src/color.js'
 import {CHOICES, LAYERS, SCENE, SPACELESS, SceneError} from '../src/fields.js'
 import {lattice, reach, sampleMapped} from '../src/geometry.js'
 import {info, normalize, pick, plot, setDefaults, trim} from '../src/scene.js'
@@ -122,5 +123,86 @@ test('colors can be picked in every space, even if they are far out of range', (
       const {space, coords, alpha} = found
       assert.equal(pick({space, coords, alpha, scene: {}}).space, to)
     }
+  }
+})
+
+const contrasts = (...layers) => {
+  // Draw a contrast chart
+  const {plots, chart} = draw(layers.map(l => ({type: 'contrast', ...l})), {view: 'contrast'})
+  return {chart, reports: plots.map(p => p.report.map(r => r.text))}
+}
+
+test('contrasts are those of Color.js, the row being the text', () => {
+  assert(CONTRASTS.includes('WCAG21') && CONTRASTS.includes('APCA'))
+  const {chart} = contrasts({color: 'oklch(50% 0.1 30)', background: 'navy'})
+  assert.deepEqual(chart.panels.map(p => p.name), CONTRASTS)
+  for (const {panel, x, y} of chart.curves) {
+    for (const i of [0, 60, 120, 180, 240]) {
+      const text = read(`oklch(${x[i]} 0.1 30)`)
+      close([y[i]], [contrast(text, read('navy'), CONTRASTS[panel])], 1e-6, CONTRASTS[panel])
+    }
+  }
+  // Dark text on something light is positive, and light text on something dark is negative
+  close([contrast(read('black'), read('white'), 'APCA'), contrast(read('white'), read('black'), 'APCA')], [106.04, -107.88], 0.01)
+})
+
+test('contrast says where a level is reached', () => {
+  const layer = {background: 'white', methods: ['WCAG21'], levels: {WCAG21: 4.5, APCA: 60}}
+  const {chart, reports} = contrasts(layer)
+  const edge = Number(reports[0][0].split(' to ').at(-1))
+  close([contrast(read(`oklch(${edge} 0 0)`), read('white'), 'WCAG21')], [4.5], 0.05)
+  // Only what is there has a line
+  assert.deepEqual(chart.guides.map(g => g.points), [[[0, 4.5], [1, 4.5]]])
+  assert.deepEqual(chart.panels.map(p => p.note), ['dashed: 4.5'])
+  assert(contrasts({...layer, background: '#777', levels: {WCAG21: 7}}).reports[0][0].includes('Never as much as 7'))
+
+  // On both sides of 0 if there is something on both
+  const {guides} = contrasts({background: '#777', methods: ['APCA'], levels: {APCA: 30}}).chart
+  assert.deepEqual(guides.map(g => g.points[0][1]), [30, -30])
+  assert.deepEqual(reaches([0, 1, 2, 3, 4], [4, 2, 0, -2, -4], 3), [[0, 0.5], [3.5, 4]])
+  assert.deepEqual(reaches([0, 1], [1, 1], 3), [])
+})
+
+test('contrast that goes through the roof leaves room for the rest', () => {
+  const [{range}] = contrasts({methods: ['Weber']}).chart.panels
+  assert(range[1] < 1000)
+  assert.equal(contrasts({methods: ['WCAG21']}).chart.panels[0].range, null)
+  assert.equal(tame([]), null)
+})
+
+test('contrasts are named by what is different, and the rest is only there once', () => {
+  for (const [layers, expected, keyed] of [
+    [[{}], ['text', 'background'], []],
+    [[{background: 'white'}, {background: 'black'}], ['text', 'white', 'black'], ['white', 'black']],
+    [[{color: 'red'}, {color: 'blue'}], ['background', 'red', 'blue'], ['red', 'blue']],
+    [
+      [{color: 'red', background: 'white'}, {color: 'blue', background: 'black'}],
+      ['text', 'red on white', 'text', 'blue on black'],
+      ['red on white', 'blue on black']
+    ]
+  ]) {
+    const {strips} = contrasts(...layers).chart
+    assert.deepEqual(strips.map(s => s.label), expected)
+    // Only those that say which curves are theirs look like one
+    assert.deepEqual(strips.filter(s => s.series !== null).map(s => s.label), keyed)
+  }
+  // Methods that layers share are in the same panel
+  const {chart} = contrasts({methods: ['WCAG21']}, {methods: ['Lstar', 'WCAG21'], background: 'white'})
+  assert.deepEqual(chart.panels.map(p => p.name), ['WCAG21', 'Lstar'])
+  assert.deepEqual(chart.curves.map(c => c.panel), [0, 1, 0])
+})
+
+test('contrasts that make no sense are refused', () => {
+  const failed = (...layers) =>
+    plot(normalize({view: 'contrast', layers: layers.map(l => ({type: 'contrast', ...l}))})).plots.at(-1).error
+  for (const [text, ...layers] of [
+    ['at least one method', {methods: []}],
+    ["no contrast 'nope'", {levels: {nope: 1}}],
+    ['more than 0', {levels: {WCAG21: 0}}],
+    ['more than 0', {levels: {WCAG21: 'AA'}}],
+    ["does not have a channel 'nope'", {channel: 'nope'}],
+    ['Every row needs the same', {}, {channel: 'c'}]
+  ]) {
+    assert(failed(...layers)?.includes(text), text)
   }
 })

@@ -1,0 +1,13 @@
+{
+  "title": "Text on Blue",
+  "view": "contrast",
+  "layers": [
+    {
+      "type": "contrast",
+      "levels": {
+        "WCAG21": 4.5,
+        "APCA": 60
+      }
+    }
+  ]
+}

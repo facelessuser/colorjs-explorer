@@ -2,7 +2,7 @@
 //
 // Layers are described by `Layer`, and all of them are in `LAYERS` once `layers.js` was imported.
 
-import {CHANNELS, DIFFERENCES, DISPLAYS, METHODS, SPACES, findSpace, read} from './color.js'
+import {CHANNELS, CONTRASTS, DIFFERENCES, DISPLAYS, METHODS, SPACES, findSpace, read} from './color.js'
 import {CHARTS as DIAGRAMS, WHITE_POINTS, isLab} from './chromaticity.js'
 import {EASINGS} from './curves.js'
 
@@ -63,13 +63,14 @@ export const TITLES = {
   '2d': '2D',
   'cie': 'a CIE diagram',
   'channels': 'a channel chart',
-  'mapping': 'a gamut mapping chart'
+  'mapping': 'a gamut mapping chart',
+  'contrast': 'a contrast chart'
 }
-export const CHARTS = {channels: 'interpolate', mapping: 'gamut-sweep'}
+export const CHARTS = {channels: 'interpolate', mapping: 'gamut-sweep', contrast: 'contrast'}
 // Where colors are shown by where they are, which charts don't do
 export const SOLID = ['3d', '2d', 'cie']
 // Views that are the same in any color space
-export const SPACELESS = ['cie']
+export const SPACELESS = ['cie', 'contrast']
 
 // Something in a scene does not make sense
 export class SceneError extends Error {}
@@ -184,6 +185,7 @@ export const CHOICES = {
   'limits': ['', ...GAMUTS],
   'methods': METHODS,
   'differences': DIFFERENCES,
+  'contrasts': CONTRASTS,
   'hues': ['shorter', 'longer', 'increasing', 'decreasing', 'raw'],
   'easings': [...Object.keys(EASINGS), 'cubic-bezier(0.68, -0.6, 0.32, 1.6)'],
   'themes': ['light', 'dark'],

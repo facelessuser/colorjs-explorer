@@ -26,6 +26,7 @@ async function load(path) {
 const {default: Color} = await load('src/index.js')
 const library = await load('src/index-fn.js')
 const {default: adaptWhite} = await load('src/adapt.js')
+const algorithms = await load('src/contrast/index.js')
 
 export const SOURCE = fileURLToPath(BASE)
 export const VERSION = JSON.parse(readFileSync(new URL('package.json', BASE), 'utf-8')).version
@@ -71,6 +72,7 @@ export const METHODS = [
     .map(s => `${s.id}.${CHANNELS[s.id].filter(c => !c.hue)[s.hueIndex === 0 ? 0 : 1].name}`)
 ]
 export const DIFFERENCES = Object.keys(library.deltaEMethods).map(name => name.replace(/^deltaE/, ''))
+export const CONTRASTS = Object.keys(algorithms).map(name => name.replace(/^contrast/, ''))
 
 // ---- Colors ----
 
@@ -109,6 +111,7 @@ export function write(color, precision = 5) {
 }
 
 export const hex = color => library.serialize(color, {format: 'hex', inGamut: false, collapse: false})
+export const contrast = (text, background, algorithm) => library.contrast(background, text, algorithm)
 export const luminance = color => values(color, 'xyz-d65')[1]
 
 // Colors that are further away than this from a gamut are of no interest to anyone

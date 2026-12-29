@@ -1,6 +1,6 @@
 // Everything that is in charts: the layers that only charts have, and what they are drawn on
 
-import {CHANNELS, convert, deltaE, fit, inGamut, make} from './color.js'
+import {CHANNELS, CONTRASTS, contrast, convert, deltaE, fit, inGamut, make} from './color.js'
 import * as curves from './curves.js'
 import {CHARTS, SceneError, parse} from './fields.js'
 import {PALETTE, outside, show} from './geometry.js'
@@ -15,7 +15,7 @@ const isGray = c => c.slice(1, 3) === c.slice(3, 5) && c.slice(3, 5) === c.slice
 const CURVES = Object.fromEntries(Object.entries(PALETTE).map(([theme, all]) => [theme, all.filter(c => !isGray(c))]))
 
 const hueOf = space => CHANNELS[space].findIndex(c => c.hue)
-const underlined = plots => plots.some(p => p.strips?.some(s => s.outside.some(Boolean)))
+const underlined = plots => plots.some(p => p.strips?.some(s => s.outside?.some(Boolean)))
 
 // ---- Positions along a line ----
 
@@ -104,6 +104,18 @@ const sweep = memo((text, space, channel, low, high) => {
 // Map a row of colors, some methods taking a while
 const mapRow = memo((row, gamut, method, options) => sweep(...row).map(c => fit(c, gamut, method, options)))
 
+function matchRows(layer, scene) {
+  // Get all layers that are shown like this one, all of which need to have the same thing across
+  const shown = scene.layers.filter(l => l.type === layer.type && l.visible)
+  if (!same(getRow(layer).slice(1), getRow(shown[0]).slice(1))) {
+    throw new SceneError('Every row needs the same space, channel, and range as the first')
+  }
+  if (!layer.methods.length) {
+    throw new SceneError('There needs to be at least one method')
+  }
+  return shown
+}
+
 function nameRows(scene) {
   // Name everything that rows are mapped with, layers by what is different about them
   const layers = scene.layers.map((layer, i) => [i, layer]).filter(([, l]) => l.type === 'gamut-sweep')
@@ -126,15 +138,9 @@ const nameOptions = options =>
 
 export function plotGamutSweep(layer, scene) {
   // Plot what each method makes of a row of colors
-  const shown = scene.layers.filter(l => l.type === 'gamut-sweep' && l.visible)
+  const shown = matchRows(layer, scene)
   const [first] = shown
   const row = getRow(layer)
-  if (!same(row.slice(1), getRow(first).slice(1))) {
-    throw new SceneError('Every row needs the same space, channel, and range as the first')
-  }
-  if (!layer.methods.length) {
-    throw new SceneError('There needs to be at least one method')
-  }
   const names = nameRows(scene)
   const index = scene.layers.indexOf(layer)
   const {space} = scene
@@ -216,7 +222,126 @@ export function plotGamutSweep(layer, scene) {
   return {curves: lines, strips, report}
 }
 
+export function reaches(across, found, level) {
+  // Get where values are at least as far from 0 as a level, from where to where
+  const runs = []
+  let last = null
+  across.forEach((x, i) => {
+    const over = Math.abs(found[i]) - level
+    if (last && over >= 0 !== last[1] >= 0) {
+      const edge = lerp(last[0], x, last[1] / (last[1] - over))
+      if (over >= 0) {
+        runs.push([edge, x])
+      } else {
+        runs.at(-1)[1] = edge
+      }
+    } else if (over >= 0) {
+      if (!last) {
+        runs.push([x, x])
+      }
+      runs.at(-1)[1] = x
+    }
+    last = [x, over]
+  })
+  return runs
+}
+
+function checkLevels(levels) {
+  for (const [method, level] of Object.entries(levels)) {
+    if (!CONTRASTS.includes(method)) {
+      throw new SceneError(`There is no contrast '${method}', only: ${CONTRASTS.join(', ')}`)
+    }
+    if (!Number.isFinite(level) || level <= 0) {
+      throw new SceneError(`The level of '${method}' should be a number that is more than 0, not ${JSON.stringify(level)}`)
+    }
+  }
+}
+
+function plotContrastStrips(layer, shown, colors, across, [series, name], scene) {
+  // Show the colors. What layers have in common is only there once, and what is different says which curves are whose.
+  const isFirst = shown[0] === layer
+  const rows = shown.some(l => l.color !== shown[0].color)
+  const grounds = !rows || shown.some(l => l.background !== shown[0].background)
+  // Without anything to tell apart, there is no need for that
+  const own = shown.length > 1 ? series : null
+  const strips = []
+  if (rows || isFirst) {
+    const away = colors.map(c => outside(c, scene))
+    strips.push({
+      x: across,
+      colors: colors.map((c, i) => away[i] ? null : show(c, scene)),
+      outside: away,
+      label: grounds ? 'text' : name,
+      series: grounds ? null : own
+    })
+  }
+  if (grounds || isFirst) {
+    const color = show(parse(layer.background), scene)
+    strips.push({
+      x: [across[0], across.at(-1)],
+      colors: [color, color],
+      outside: null,
+      label: grounds ? name : 'background',
+      series: grounds ? own : null
+    })
+  }
+  // What is shared comes first
+  return grounds ? strips : strips.reverse()
+}
+
+export function plotContrast(layer, scene) {
+  // Plot how much a row of colors stands out from a background, according to each method
+  const shown = matchRows(layer, scene)
+  const {levels, channel} = layer
+  checkLevels(levels)
+  const background = parse(layer.background)
+  const row = getRow(layer)
+  const [, , , low, high] = row
+  const across = range(0, SWEEP + 1).map(i => lerp(low, high, i / SWEEP))
+  const colors = sweep(...row)
+  const [series, name] = nameContrasts(scene)[scene.layers.indexOf(layer)]
+  const panels = panelMethods(shown)
+
+  const [lines, guides, report] = [[], [], []]
+  for (const method of new Set(layer.methods)) {
+    const found = colors.map(c => contrast(c, background, method))
+    const [least, most] = [Math.min(...found), Math.max(...found)]
+    const panel = panels.indexOf(method)
+    lines.push({panel, x: across, y: found, series, label: name, row: `${series}`, width: 2.5})
+    let text = `${method}: ${brief(least, 3)} to ${brief(most, 3)}`
+    if (Object.hasOwn(levels, method)) {
+      const level = levels[method]
+      // Light text on something dark is negative for some
+      const sides = [...most > 0 ? [level] : [], ...least < 0 ? [-level] : []]
+      guides.push(...sides.map(y => ({panel, points: [[low, y], [high, y]], series: -1})))
+      const runs = reaches(across, found, level).map(ends => ends.map(v => brief(v, 3)).join(' to '))
+        .join(', ')
+      text += runs ? `\nAt least ${level} where ${channel} is ${runs}` : `\nNever as much as ${level}`
+    }
+    report.push({text})
+  }
+  return {
+    curves: lines,
+    strips: plotContrastStrips(layer, shown, colors, across, [series, name], scene),
+    guides,
+    report
+  }
+}
+
 // ---- Charts ----
+
+function nameContrasts(scene) {
+  // Name contrasts by what is different about them
+  const layers = scene.layers.map((layer, i) => [i, layer]).filter(([, l]) => l.type === 'contrast')
+  const differ = ['color', 'background'].filter(n => layers.some(([, l]) => l[n] !== layers[0][1][n]))
+  // Colors stay with a layer when others are hidden
+  return Object.fromEntries(
+    layers.map(([i, layer], n) => [i, [n, differ.map(d => layer[d]).join(' on ') || 'background']])
+  )
+}
+
+// Every method that has a panel, in order
+const panelMethods = layers => [...new Set(layers.flatMap(l => l.methods))]
 
 function tellApart(scene) {
   // Name interpolations by what is different about them
@@ -251,9 +376,8 @@ function overlap(a, b) {
   })
 }
 
-function describeSweep(plots, scene) {
-  // Describe the axes of a gamut mapping chart
-  const drawn = scene.layers.filter((l, i) => l.type === 'gamut-sweep' && plots[i].curves)
+function describeRow(drawn, plots, words, scene) {
+  // Describe the row of colors that charts have across, `words` being what is done with it
   if (!drawn.length) {
     return {
       name: '',
@@ -262,7 +386,7 @@ function describeSweep(plots, scene) {
     }
   }
   const [first] = drawn
-  const {space, channel, shift} = first
+  const {space, channel} = first
   const [, , , low, high] = getRow(first)
   let name = `${channel} of ${space}`
   if (drawn.every(l => l.color === first.color)) {
@@ -272,12 +396,33 @@ function describeSweep(plots, scene) {
     })
     name = `${space}(${parts.join(' ')})`
   }
-  if (new Set(drawn.map(l => l.gamut)).size === 1) {
-    name += ` mapped into ${first.gamut}`
-  }
+  name += words
   if (underlined(plots)) {
     name += ` · underlined colors are outside ${scene.display}`
   }
+  return {
+    name,
+    x: {
+      name: `${channel} (${space})`,
+      unit: '',
+      range: [low, high],
+      turn: CHANNELS[space].find(c => c.name === channel).hue ? 360 : null
+    },
+    beside: true
+  }
+}
+
+function describeSweep(plots, scene) {
+  // Describe the axes of a gamut mapping chart
+  const drawn = scene.layers.filter((l, i) => l.type === 'gamut-sweep' && plots[i].curves)
+  const [first] = drawn
+  const alone = new Set(drawn.map(l => l.gamut)).size === 1
+  const result = describeRow(drawn, plots, alone ? ` mapped into ${first.gamut}` : '', scene)
+  if (!first) {
+    return result
+  }
+  const {shift} = first
+  const [low, high] = result.x.range
   const panels = CHANNELS[scene.space].map(c => ({
     name: shift ? `${c.name} shift` : c.name,
     turn: c.hue ? c.high : null,
@@ -287,18 +432,51 @@ function describeSweep(plots, scene) {
   }))
   panels.push({name: `ΔE ${first.difference}`, turn: null, least: 0.01, range: null, zero: true})
   return {
-    name,
-    x: {
-      name: `${channel} (${space})`,
-      unit: '',
-      range: [low, high],
-      turn: CHANNELS[space].find(c => c.name === channel).hue ? 360 : null
-    },
+    ...result,
     panels,
-    beside: true,
     guides: panels.flatMap(
       ({zero}, panel) => zero ? [{panel, points: [[low, 0], [high, 0]], series: -1, width: 1}] : []
     )
+  }
+}
+
+export function tame(found) {
+  // Get a range that leaves out where values go through the roof, or nothing if they don't
+  const sizes = found.map(Math.abs).sort((a, b) => a - b)
+  const usual = sizes[Math.floor(sizes.length * 3 / 4)]
+  if (!usual || sizes.at(-1) <= 5 * usual) {
+    return null
+  }
+  // Some divide by the luminance of the darker color, and there would be nothing else to see
+  const top = 3 * usual
+  return [Math.max(Math.min(0, ...found), -top) * 1.08, Math.min(Math.max(0, ...found), top) * 1.08]
+}
+
+function describeContrast(plots, scene) {
+  // Describe the axes of a contrast chart
+  const drawn = scene.layers.filter((l, i) => l.type === 'contrast' && plots[i].curves)
+  const alone = new Set(drawn.map(l => l.background)).size === 1
+  const result = describeRow(drawn, plots, alone ? ` on ${drawn[0].background}` : '', scene)
+  if (!drawn.length) {
+    return result
+  }
+  const lines = plots.flatMap(p => p.curves || [])
+  // Panels go by all that are visible, even if something is wrong with one of them
+  const methods = panelMethods(scene.layers.filter(l => l.type === 'contrast' && l.visible))
+  return {
+    ...result,
+    panels: methods.map((method, i) => {
+      const levels = drawn.filter(l => l.methods.includes(method) && Object.hasOwn(l.levels, method))
+        .map(l => l.levels[method])
+      return {
+        name: method,
+        note: levels.length ? `dashed: ${[...new Set(levels)].sort((a, b) => a - b).join(', ')}` : '',
+        turn: null,
+        least: 0.01,
+        range: tame(lines.filter(c => c.panel === i).flatMap(c => c.y)),
+        zero: true
+      }
+    })
   }
 }
 
@@ -328,8 +506,8 @@ function describeChannels(plots, scene) {
 
 export function graph(plots, scene) {
   // Put together everything that is in a chart
-  const mapping = scene.view === 'mapping'
-  const names = mapping ? {} : tellApart(scene)
+  const describe = {mapping: describeSweep, contrast: describeContrast}[scene.view]
+  const names = describe ? {} : tellApart(scene)
   const result = {
     curves: [],
     dots: [],
@@ -340,13 +518,13 @@ export function graph(plots, scene) {
     empty: `Add a layer: ${CHARTS[scene.view]}`,
     // What a `series` is the position in
     palette: CURVES[scene.theme].map(c => show(parse(c), scene)),
-    ...mapping ? describeSweep(plots, scene) : describeChannels(plots, scene)
+    ...(describe || describeChannels)(plots, scene)
   }
   const last = result.panels.length
 
   plots.forEach((p, i) => {
     const [series, label] = names[i] || [null, '']
-    const {curves: lines = [], dots = [], strips = []} = p
+    const {curves: lines = [], dots = [], guides = [], strips = []} = p
     for (const c of lines.filter(({panel}) => panel < last)) {
       result.curves.push({
         color: null,
@@ -360,9 +538,11 @@ export function graph(plots, scene) {
       })
     }
     result.dots.push(...dots.filter(d => d.panel < last).map(d => ({series, ...d})))
+    result.guides.push(...guides.map(g => ({series, width: 2 * p.thickness, ...g})))
     result.strips.push(...strips.map(s => ({series, label, ...s})))
     delete p.curves
     delete p.dots
+    delete p.guides
     delete p.strips
   })
 

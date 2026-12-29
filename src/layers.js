@@ -15,10 +15,10 @@ import {
   values
 } from './color.js'
 import {WHITE_POINTS, brighten, encode, flatten, lift, region, wavelength} from './chromaticity.js'
-import {BEYOND, along, describePath, plotChannels, plotGamutSweep, spots} from './charts.js'
+import {BEYOND, along, describePath, plotChannels, plotContrast, plotGamutSweep, spots} from './charts.js'
 import * as contours from './contours.js'
 import {Path, ease} from './curves.js'
-import {LAYERS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
+import {CHOICES, LAYERS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
 import {
   Surface,
   alike,
@@ -383,6 +383,16 @@ Object.assign(LAYERS, {
     follows: true,
     through: layer => layer.colors,
     surfaces
+  }),
+  'contrast': new Layer(plotContrast, ['contrast'], {
+    background: ['color', '#3b6fd4'],
+    color: ['color', 'oklch(50% 0 0)'],
+    space: ['choice', 'oklch', 'spaces'],
+    channel: ['text', 'l'],
+    range: ['range', null],
+    // Whatever there is
+    methods: ['choices', CHOICES.contrasts, 'contrasts'],
+    levels: ['options', {WCAG21: 4.5}]
   }),
   'spectral-locus': new Layer(plotSpectralLocus, ['3d', '2d']),
   'white-points': new Layer(plotWhitePoints, ['cie'], {

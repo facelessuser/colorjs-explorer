@@ -48,6 +48,9 @@ Also not ported: the documentation site, packaging, and completing scenes of old
 - **ΔE 2000** differs slightly from ColorAide for the same colors, as Color.js uses CIELab with D50, and ColorAide with
   D65. From `color(display-p3 0 1 0)` to where it is clipped to sRGB, it is 5.21 instead of 5.33. With D65 values, Color.js
   gets 5.33 as well.
+- **Contrast** has all algorithms of Color.js, by their names there, such as `WCAG21`. ColorAide itself has two, and more in
+  ColorAide Extras. `Lstar` differs slightly, as Color.js uses CIELab with D50. `Weber` has the same value for black
+  against anything, and far larger ones just above black.
 - **Chromaticities** are relative to the white point of a color's own space, or the primaries of ProPhoto would not be
   where they are known to be. `xy` of Color.js is always relative to D65.
 - **HSL, HSV, and HWB are not offered as gamuts.** They have the same gamut as the RGB space they are based on.
@@ -68,7 +71,5 @@ Also, `deltaE2000` warns with "the unthinkable has happened" whenever a coordina
 
 ## Ideas
 
-- A layer or chart for `contrast()`. Both libraries have contrast functions, Color.js with more algorithms, but neither
-  explorer shows them yet.
 - Comparing two versions of Color.js in one scene, instead of rendering it twice.
 - Color spaces that are not a part of Color.js, by loading a module that registers them.

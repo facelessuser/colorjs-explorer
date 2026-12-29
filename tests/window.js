@@ -158,7 +158,7 @@ const press = key => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key,
 
 const errors = () => [...document.querySelectorAll('#layers .error')].map(e => e.textContent)
 
-const VIEWS = ['3d', '2d', 'cie', 'channels', 'mapping']
+const VIEWS = ['3d', '2d', 'cie', 'channels', 'mapping', 'contrast']
 
 const TESTS = {
   async 'rotate and zoom in 3D'() {

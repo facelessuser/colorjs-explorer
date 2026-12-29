@@ -193,7 +193,10 @@ export class Chart {
       key(label, this.paint(color, series), dash, ...at)
     })
     this.strips.forEach(({label, series, x: xs, colors, outside, at, tall}) => {
-      if (label && chart.beside) {
+      if (label && chart.beside && series === null) {
+        // Only names what is next to it
+        write(label, left - 12, at + tall / 2, 'right', `13px ${FONT}`)
+      } else if (label && chart.beside) {
         pen.font = `13px ${FONT}`
         key(label, this.paint(null, series), series < 0, left - 41 - pen.measureText(label).width, at + tall / 2)
       } else if (label) {
@@ -226,11 +229,14 @@ export class Chart {
     const along = ticks(x, Math.max(2, w / 80), chart.x.turn ? angleStep(wide, chart.x.turn) : undefined)
     // Low panels still need more than a single value
     const room = chart.beside ? 26 : 45
-    this.panels.forEach(({name, turn: whole, top, h, y, curves, dots, guides}) => {
+    this.panels.forEach(({name, note, turn: whole, top, h, y, curves, dots, guides}) => {
       const up = v => top + h - (v - y[0]) / (y[1] - y[0]) * h
       const span = (y[1] - y[0]) / Math.max(2, h / room)
       const values = ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
       write(name, left, top - 13, 'left', `700 14px ${MONO}`)
+      if (note) {
+        write(note, left + pen.measureText(name).width + 14, top - 13, 'left', small, theme.muted)
+      }
       const {fill, grid, alpha, line} = renderer.board(0.18)
       if (fill) {
         pen.fillStyle = fill

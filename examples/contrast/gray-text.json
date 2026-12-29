@@ -1,0 +1,42 @@
+{
+  "title": "Gray Text on Three Backgrounds",
+  "view": "contrast",
+  "layers": [
+    {
+      "type": "contrast",
+      "background": "white",
+      "methods": [
+        "WCAG21",
+        "APCA"
+      ],
+      "levels": {
+        "WCAG21": 4.5,
+        "APCA": 60
+      }
+    },
+    {
+      "type": "contrast",
+      "background": "#777",
+      "methods": [
+        "WCAG21",
+        "APCA"
+      ],
+      "levels": {
+        "WCAG21": 4.5,
+        "APCA": 60
+      }
+    },
+    {
+      "type": "contrast",
+      "background": "#1a1a1a",
+      "methods": [
+        "WCAG21",
+        "APCA"
+      ],
+      "levels": {
+        "WCAG21": 4.5,
+        "APCA": 60
+      }
+    }
+  ]
+}
