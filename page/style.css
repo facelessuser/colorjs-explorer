@@ -665,6 +665,30 @@ button:disabled {
   box-shadow: 0 6px 20px rgb(0 0 0 / 40%);
 }
 
+/* These are still there when they aren't shown, as only then can they fade */
+#found[hidden],
+#picker[hidden] {
+  display: grid !important;
+  visibility: hidden;
+  opacity: 0;
+}
+
+/* Otherwise, there would be room to scroll to it */
+#found[hidden] {
+  max-height: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #found,
+  #picker {
+    transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
+  }
+
+  #found[hidden] {
+    transition: opacity 0.2s ease-out, visibility 0.2s ease-out, max-height 0s 0.2s;
+  }
+}
+
 #picker header {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);
@@ -764,4 +788,103 @@ button:disabled {
   position: absolute;
   width: 1px;
   background: var(--muted);
+}
+
+#dialog {
+  width: 440px;
+  max-width: calc(100% - 32px);
+  padding: 20px;
+  color: var(--text);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+}
+
+#dialog::backdrop {
+  background: rgb(0 0 0 / 50%);
+}
+
+#dialog h2 {
+  margin: 0 0 14px;
+  font-size: 17px;
+}
+
+#dialog input {
+  margin-top: 4px;
+}
+
+#dialog p {
+  margin: 8px 0 0;
+  overflow-wrap: anywhere;
+}
+
+#dialog-about {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#dialog-problem {
+  font-weight: 600;
+}
+
+#dialog #dialog-problem:empty {
+  display: none;
+}
+
+#dialog-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+#dialog button {
+  width: auto;
+  padding: 4px 16px;
+}
+
+#dialog-submit:not(:disabled) {
+  color: var(--raised);
+  background: var(--text);
+  border-color: var(--text);
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(12px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #dialog {
+    animation: rise 0.2s ease-out;
+  }
+
+  #dialog::backdrop {
+    animation: appear 0.2s ease-out;
+  }
+
+  /* These need names of their own, as the others would not start again */
+  #dialog.leaving {
+    animation: sink 0.15s ease-in forwards;
+  }
+
+  #dialog.leaving::backdrop {
+    animation: vanish 0.15s ease-in forwards;
+  }
+}
+
+@keyframes sink {
+  to {
+    transform: translateY(12px) scale(0.98);
+    opacity: 0;
+  }
+}
+
+@keyframes vanish {
+  to {
+    opacity: 0;
+  }
 }

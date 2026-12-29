@@ -38,7 +38,7 @@
       </div>
       <div id="finder">
         <input type="search" id="search" placeholder="Search" aria-label="Search scenes" autocomplete="off" spellcheck="false">
-        <ul id="found" tabindex="-1" hidden></ul>
+        <ul id="found" tabindex="-1" hidden inert></ul>
       </div>
     </section>
     <details data-name="scene" open>
@@ -85,5 +85,18 @@
     </section>
     <footer id="version"></footer>
   </aside>
+  <dialog id="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-about">
+    <form id="dialog-form" method="dialog">
+      <h2 id="dialog-title"></h2>
+      <label for="dialog-name" id="dialog-label">Name</label>
+      <input type="text" id="dialog-name" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <p id="dialog-about"></p>
+      <p id="dialog-problem" role="alert"></p>
+      <div id="dialog-buttons">
+        <button type="button" id="dialog-cancel">Cancel</button>
+        <button type="submit" id="dialog-submit"></button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

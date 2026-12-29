@@ -30,6 +30,43 @@ const post = (path, body) => fetch(path, {
   body: JSON.stringify(body)
 })
 
+// Answer the question for a name
+const asking = () => $('dialog').open && !$('dialog').matches('.leaving')
+const fill = name => {
+  $('dialog-name').value = name
+  $('dialog-name').dispatchEvent(new Event('input', {bubbles: true}))
+}
+const agree = () => $('dialog-submit').click()
+// Whether to agree to lose changes right away
+let careless = false
+const sure = () => asking() && $('dialog-name').hidden
+new MutationObserver(() => {
+  if (careless && sure()) {
+    agree()
+  }
+}).observe($('dialog'), {attributes: true})
+async function saveAs(name) {
+  // Get what it suggested
+  await until(() => !$('dialog').open, 'nothing else is asked')
+  $('save-as').click()
+  await until(asking, 'it asks for a name')
+  const {value} = $('dialog-name')
+  fill(name)
+  agree()
+  return value
+}
+async function saveOver(name) {
+  // The same, no matter whether there is one already
+  const value = await saveAs(name)
+  await until(() => !asking() || $('dialog-problem').textContent, 'it is saved, or already there')
+  if (asking()) {
+    agree()
+  }
+  // Until then, nothing else can be used
+  await until(() => !$('dialog').open, 'it is gone')
+  return value
+}
+
 // The window keeps what it draws with to itself
 const found = []
 const drawn = () => found[0]
@@ -460,6 +497,24 @@ const TESTS = {
     point('pointerdown', 0, 0)
     point('pointerup', 0, 0)
     check(element.hidden, 'It should be closed after using something else')
+
+    // It fades both ways, and can't be used on its way out
+    const look = () => getComputedStyle(element)
+    const gone = () => look().visibility === 'hidden' && look().opacity === '0'
+    await until(gone, 'it is gone')
+    const fades = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    edge.click()
+    if (fades) {
+      check(Number(look().opacity) < 1, 'It should fade in')
+    }
+    await until(() => look().opacity === '1' && look().visibility === 'visible', 'it is there')
+    element.querySelector('select').focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}))
+    check(element.inert && !element.contains(document.activeElement), 'It should not be used anymore')
+    if (fades) {
+      same(look().visibility, 'visible', 'visibility while it fades out')
+    }
+    await until(gone, 'it is gone again')
   },
 
   async 'pick where controls are made again'() {
@@ -954,22 +1009,16 @@ const TESTS = {
   },
 
   async 'save and open'() {
-    const asked = []
-    let answer = 'first'
-    window.prompt = (question, suggestion) => {
-      asked.push(suggestion)
-      return answer
-    }
-    let sure = false
-    window.confirm = question => {
-      asked.push(question)
-      return sure
-    }
+    const about = () => $('dialog-about').textContent
     const said = text => until(() => $('status').textContent.startsWith(text), `it says ${text}`)
     const names = () => [...$('open').options].map(o => o.text)
 
     await show({space: 'oklab'})
+    // It has no name yet
     $('save-scene').click()
+    await until(asking, 'it asks for a name')
+    fill('first')
+    agree()
     await said('Saved first.json')
     // Nothing else has to happen for that to go away
     await until(() => $('status').matches('.fading'), 'it fades away')
@@ -980,27 +1029,30 @@ const TESTS = {
     set(control('Space'), 'srgb')
     await settle()
     // Neither losing changes, nor replacing another file, without asking
-    asked.length = 0
     set($('open'), '')
-    await until(() => asked.length, 'it asks')
-    check(asked[0].startsWith('Discard'), asked[0])
+    await until(sure, 'it asks')
+    check(about().startsWith('The changes to first.json'), about())
+    check(document.activeElement === $('dialog-cancel'), 'It should not be lost by accident')
+    $('dialog-cancel').click()
     await settle()
+    same($('open').selectedOptions[0].text, '● first', 'scene that is open')
     same(state().space, 'srgb', 'space')
-    answer = 'taken'
-    asked.length = 0
-    $('save-as').click()
-    await until(() => asked.length > 1, 'it asks')
-    check(asked[1].includes('already exists'), asked[1])
-    sure = true
-    answer = 'second'
-    $('save-as').click()
+    const problem = () => $('dialog-problem').textContent
+    await saveAs('taken')
+    await until(problem, 'it says that there is a problem')
+    check(problem().includes('taken.json already exists'), problem())
+    same($('dialog-submit').textContent, 'Replace it', 'button')
+    // What was agreed to is only about that file
+    fill('second')
+    same([problem(), $('dialog-submit').textContent], ['', 'Save'], 'problem with another name')
+    agree()
     await said('Saved second.json')
+    await until(() => !$('dialog').open, 'it is gone')
 
-    asked.length = 0
     $('open').value = [...$('open').options].find(o => o.text === 'first').value
     $('open').dispatchEvent(new Event('change'))
     await until(() => drawn().scene.space === 'oklab', 'the first one is shown')
-    same(asked, [], 'questions, as there is nothing to lose')
+    check(!$('dialog').open, 'It should not ask, as there is nothing to lose')
     await settle()
 
     // Go back to what was saved, only asking if there is more to lose than where it is seen from
@@ -1011,27 +1063,50 @@ const TESTS = {
     $('reset').click()
     await until(() => state().camera.azimuth === saved.camera.azimuth, 'it is turned back')
     await settle()
-    same(asked, [], 'questions, as it only turned')
+    check(!$('dialog').open, 'It should not ask, as it only turned')
     same(state(), saved, 'scene after turning it')
     same(drawn().scene.camera, saved.camera, 'camera that is drawn')
 
     set(control('Space'), 'srgb')
     await settle()
-    sure = false
     $('reset').click()
-    await until(() => asked.length, 'it asks')
-    await settle()
+    await until(sure, 'it asks')
+    $('dialog-cancel').click()
     same(state().space, 'srgb', 'space, as the answer was no')
-    sure = true
+    // The first one is still fading
     $('reset').click()
+    await until(sure, 'it asks again')
+    agree()
     await until(() => state().space === 'oklab', 'the change is gone')
     await settle()
     same(state(), saved, 'scene after changing it')
     same($('open').selectedOptions[0].text, 'first', 'file that it belongs to')
+
+    // Any other file, which also says that there is something to lose, but only if there is such a file
+    set(control('Space'), 'srgb')
+    await settle()
+    set($('open'), '?')
+    await until(asking, 'it asks for a name')
+    fill('nowhere')
+    agree()
+    await until(problem, 'it says that there is a problem')
+    check(problem().includes('nowhere.json does not exist'), problem())
+    fill('second')
+    agree()
+    await until(problem, 'it says that there is something to lose')
+    check(problem().startsWith('The changes to first.json'), problem())
+    agree()
+    await until(() => $('open').selectedOptions[0].text === 'second', 'it is open')
+    await until(() => !$('dialog').open, 'it is gone')
+    set($('open'), '?')
+    await until(asking, 'it asks for a name')
+    $('dialog-cancel').click()
+    await until(() => $('open').selectedOptions[0].text === 'second', 'it is still the same')
+    await settle()
   },
 
   async 'undo and redo'() {
-    window.confirm = () => true
+    careless = true
     const types = () => state().layers.map(l => l.type)
     const usable = () => ['undo', 'redo'].map(id => !$(id).disabled)
     const next = () => {
@@ -1128,12 +1203,7 @@ const TESTS = {
   },
 
   async 'use the keyboard for undo and to save'() {
-    const asked = []
-    window.confirm = () => true
-    window.prompt = () => {
-      asked.push('name')
-      return 'keys'
-    }
+    careless = true
     const key = (name, options = {}) => {
       const e = new KeyboardEvent('keydown', {key: name, ctrlKey: true, bubbles: true, cancelable: true, ...options})
       document.activeElement.dispatchEvent(e)
@@ -1153,8 +1223,15 @@ const TESTS = {
     }
     await show({space: 'oklab'})
     check(key('S', {shiftKey: true}), 'It should not be up to the browser')
+    await until(asking, 'it asks for a name')
+    // None of this is about the scene anymore, and it doesn't ask twice
+    check(!key('z'), 'It should be up to the browser')
+    check(key('s'), 'It should not be up to the browser')
+    same(state().space, 'oklab', 'space')
+    fill('keys')
+    agree()
     await until(() => shown() === 'keys', 'it is saved')
-    same(asked, ['name'], 'questions')
+    await until(() => !$('dialog').open, 'it is gone')
 
     // Turning it is nothing to save
     drag(30, 10)
@@ -1176,7 +1253,7 @@ const TESTS = {
     same(state().space, 'srgb', 'space')
     key('s')
     await until(() => shown() === 'keys', 'it is saved')
-    same(asked, ['name'], 'questions, as it has a name')
+    check(!$('dialog').open, 'It should not ask, as it has a name')
     // What was saved can still be undone
     key('z')
     await quiet()
@@ -1216,13 +1293,12 @@ const TESTS = {
   },
 
   async 'reset the range in 2D'() {
-    window.confirm = () => true
-    window.prompt = () => 'flat'
+    careless = true
     await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane: {x: [-0.1, 0.1], y: [-0.1, 0.1]}})
     // One of them may be wider, as both are to scale
     const range = () => [...drawn().stage.frame.x, ...drawn().stage.frame.y]
     const before = range()
-    $('save-as').click()
+    await saveOver('flat')
     await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
     // All of it is shown, which is not what was saved
     $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
@@ -1235,42 +1311,76 @@ const TESTS = {
   },
 
   async 'organize scenes in folders'() {
-    const asked = []
-    let answer = 'gamut/deep'
-    let sure = false
-    window.prompt = (question, suggestion) => {
-      asked.push(suggestion)
-      return answer
-    }
-    window.confirm = question => {
-      asked.push(question)
-      return sure
-    }
+    const problem = () => $('dialog-problem').textContent
     const groups = () => [...$('open').querySelectorAll('optgroup')]
       .map(g => [g.label, ...[...g.children].map(o => o.text)])
     await show({space: 'oklab'})
     // It could be a typing mistake
-    $('save-as').click()
-    await until(() => asked.length > 1, 'it asks')
-    check(asked[1].startsWith('There is no') && asked[1].includes('gamut'), asked[1])
+    await saveAs('gamut/deep')
+    await until(problem, 'it says that there is a problem')
+    check(problem().startsWith('There is no') && problem().includes('gamut'), problem())
+    $('dialog-cancel').click()
     await settle()
     same(groups(), [], 'folders')
-    sure = true
-    $('save-as').click()
+    await saveAs('gamut/deep')
+    await until(problem, 'it says that there is a problem')
+    agree()
     await until(() => groups().length, 'there is a folder')
     same(groups(), [['gamut', 'deep']], 'folders')
     same($('open').selectedOptions[0].text, 'deep', 'scene that is open')
     // The name it suggests is in the same folder, and any other starts from the folder for scenes
-    asked.length = 0
-    answer = 'flat'
-    $('save-as').click()
+    const suggested = await saveOver('flat')
     await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
-    check(asked[0] === 'gamut/deep.json', asked[0])
+    same(suggested, 'gamut/deep.json', 'suggestion')
     check($('open').selectedOptions[0].parentElement === $('open'), 'It should not be in a folder')
   },
 
+  async 'ask for a name'() {
+    const dialog = $('dialog')
+    const gone = () => !dialog.open
+    const files = () => $('open').options.length
+    await show({title: 'Some Name', space: 'oklab'})
+    const before = [files(), state()]
+    $('save-as').focus()
+    $('save-as').click()
+    await until(asking, 'it asks for a name')
+    const box = $('dialog-name')
+    check(document.activeElement === box, 'It should be ready to type')
+    const [start, end] = [box.selectionStart, box.selectionEnd]
+    check(end > start && box.value.slice(end) === '.json', 'All but the extension should be selected')
+    check(dialog.matches(':modal'), 'Nothing below should be usable')
+    // A name is needed
+    fill('  ')
+    check($('dialog-submit').disabled, 'It should need a name')
+    // Whatever goes wrong is said there, and can be corrected
+    const {fetch: usual} = window
+    window.fetch = () => Promise.reject(new Error('It broke'))
+    fill('broken')
+    agree()
+    await until(() => $('dialog-problem').textContent === 'It broke', 'it says what is wrong')
+    window.fetch = usual
+    check(asking() && !$('dialog-submit').disabled, 'It should be possible to try again')
+    // Escape is the same as canceling
+    const fades = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
+    if (fades) {
+      check(dialog.open && dialog.matches('.leaving'), 'It should fade away')
+      check($('dialog-form').inert, 'It should not be used anymore')
+    }
+    await until(gone, 'it is gone')
+    check(document.activeElement === $('save-as'), 'It should go back to where it was')
+    await settle()
+    same([files(), state()], before, 'files and scene')
+    // It starts over the next time
+    $('save-as').click()
+    await until(asking, 'it asks again')
+    same([$('dialog-problem').textContent, $('dialog-form').inert], ['', false], 'what is left of the last time')
+    $('dialog-cancel').click()
+    await until(gone, 'it is gone again')
+  },
+
   async 'search for scenes'() {
-    window.confirm = () => true
+    careless = true
     const box = $('search')
     const results = () => [...$('found').querySelectorAll('button')]
     const names = () => results().map(b => b.firstChild.textContent)
@@ -1288,9 +1398,8 @@ const TESTS = {
         target.dispatchEvent(new FocusEvent('focusin', {bubbles: true, relatedTarget: from}))
       }
     }
-    window.prompt = () => 'flat'
     await show({view: '2d', space: 'oklab'})
-    $('save-as').click()
+    await saveOver('flat')
     await until(() => $('status').textContent.startsWith('Saved flat'), 'it is saved')
     focus(box)
     type('oklab 2D')
@@ -1326,12 +1435,31 @@ const TESTS = {
     check(!$('found').hidden, 'They should be back')
     key(box, 'Escape')
     same([box.value, $('found').hidden, results().length > 0], ['', true, true], 'search that is over')
+
+    // They fade both ways, staying as they are on the way out, and then don't take up any room
+    const look = () => getComputedStyle($('found'))
+    const gone = () => look().visibility === 'hidden' && look().opacity === '0' && look().maxHeight === '0px'
+    const fades = !matchMedia('(prefers-reduced-motion: reduce)').matches
+    await until(gone, 'they are gone')
+    type('gamut deep')
+    if (fades) {
+      check(Number(look().opacity) < 1, 'They should fade in')
+    }
+    await until(() => look().opacity === '1' && look().visibility === 'visible', 'they are there')
+    const {height} = $('found').getBoundingClientRect()
+    key(box, 'Escape')
+    check($('found').inert, 'They should not be used anymore')
+    same(names(), ['gamut/deep'], 'results that fade away')
+    if (fades) {
+      same(look().visibility, 'visible', 'visibility while they fade out')
+      near($('found').getBoundingClientRect().height, height, 'height while they fade out')
+    }
+    await until(gone, 'they are gone again')
   },
 
   async 'save an image'() {
     await show({size: [120, 90], scale: 2})
     window.showSaveFilePicker = undefined
-    window.prompt = () => 'image'
     let blob = null
     let name = ''
     URL.createObjectURL = given => {
@@ -1342,6 +1470,10 @@ const TESTS = {
     HTMLAnchorElement.prototype.click = function() { name = this.download }
     try {
       $('save-image').click()
+      await until(asking, 'it asks for a name')
+      check($('dialog-name').value.endsWith('.png'), $('dialog-name').value)
+      fill('image')
+      agree()
       await until(() => name, 'it is saved')
     } finally {
       HTMLAnchorElement.prototype.click = click
@@ -1376,6 +1508,7 @@ async function attempt(name, test, results) {
     return
   }
   problems.length = 0
+  careless = false
   try {
     await test()
     same(problems, [], 'problems')
@@ -1410,7 +1543,7 @@ async function run() {
     return
   }
   await attempt('prepare a reload', async () => {
-    window.confirm = () => true
+    careless = true
     $('open').value = [...$('open').options].find(o => o.text === 'first').value
     $('open').dispatchEvent(new Event('change'))
     await until(() => drawn().scene.title.startsWith('test') && state().size[0] === 800, 'it is open')

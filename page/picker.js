@@ -58,7 +58,7 @@ export class Picker {
     this.select = make('select', {ariaLabel: 'Color space'}, ...Object.keys(channels).map(n => new Option(n, n)))
     this.rows = make('div', {className: 'rows'})
     this.element = make(
-      'div', {id: 'picker', hidden: true},
+      'div', {id: 'picker', hidden: true, inert: true},
       make('header', {}, this.sample, this.text), this.select, this.rows, this.about
     )
     this.element.setAttribute('role', 'dialog')
@@ -127,13 +127,14 @@ export class Picker {
     }
     this.box = box
     this.part = part
-    this.element.hidden = false
+    this.element.hidden = this.element.inert = false
     this.read()
     this.place()
   }
 
   close() {
-    this.element.hidden = true
+    // While it fades away, there is nothing to use anymore
+    this.element.hidden = this.element.inert = true
     this.latest++
     this.marked()
   }

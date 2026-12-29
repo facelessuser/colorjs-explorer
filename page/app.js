@@ -1,6 +1,7 @@
 // The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
 
 import {css} from '/common.js'
+import {askName, askSure} from '/dialog.js'
 import {Picker} from '/picker.js'
 import {Renderer} from '/renderer.js'
 import {faced} from '/spatial.js'
@@ -384,11 +385,15 @@ function mark() {
 function seek() {
   // Show the scenes that have all the words that were typed, or parts of them, somewhere
   const words = $('search').value.toLowerCase().match(/\S+/g) || []
+  $('found').hidden = $('found').inert = !searching || !words.length
+  if ($('found').hidden) {
+    // What was found stays as it is while it fades away
+    return
+  }
   const found = described.filter(({group, name, title, about}) => {
     const text = [group, name, title, ...about].join('\n').toLowerCase()
     return words.every(w => text.includes(w))
   })
-  $('found').hidden = !searching || !words.length
   $('found').replaceChildren(...found.map(({path, group, name, title, about}) => {
     // Everything that it can be found by is there, so that it is clear why it was
     const details = [title, about.join(', ')].filter(Boolean)
@@ -1863,7 +1868,12 @@ async function saveImage() {
   }
 
   // Not all browsers let a page choose the folder
-  let name = window.prompt('Save image as', suggestion)?.trim()
+  let name = await askName({
+    title: 'Save image as',
+    name: suggestion,
+    about: 'It goes to where this browser puts downloads.',
+    action: 'Save'
+  }, async wanted => ({done: wanted}))
   if (!name) {
     return ''
   }
@@ -1886,48 +1896,81 @@ function within() {
   return own ? current.slice(folder.length + 1).replaceAll('\\', '/') : ''
 }
 
-function askForFile(question, suggestion) {
-  const folder = current && !within() ? current.slice(0, -baseName(current).length - 1) : info.folder
-  return window.prompt(`${question}\n\nIt starts from ${folder}, and can include a folder`, suggestion)?.trim()
-}
+// Where names of files start from
+const startsFrom = () => current && !within() ? current.slice(0, -baseName(current).length - 1) : info.folder
 
-async function save(name, overwrite) {
+async function store(name, agreed) {
+  // Save the scene, or tell what has to be agreed to first
+
   // What was just picked may not be there yet
   await picker.work
   const scene = structuredClone(state)
-  let saved = await ask('/save', {scene, name, current, overwrite, create: false})
-  if (saved.exists || saved.missing) {
-    const {exists, missing} = saved
-    if (!window.confirm(exists ? `${exists} already exists. Replace it?` : `There is no ${missing}. Create it?`)) {
-      return ''
+  const allowed = {overwrite: false, create: false, ...agreed}
+  const saved = await ask('/save', {scene, name, current, ...allowed})
+  if (saved.exists) {
+    return {
+      problem: `${saved.exists} already exists.`,
+      action: 'Replace it',
+      agreed: {...allowed, overwrite: true}
     }
-    saved = await ask('/save', {scene, name, current, overwrite: Boolean(exists), create: Boolean(missing)})
+  }
+  if (saved.missing) {
+    return {
+      problem: `There is no folder ${saved.missing} yet.`,
+      action: 'Create it and save',
+      agreed: {...allowed, create: true}
+    }
   }
   original = essence(scene)
   belongs(saved.path, saved.files)
   remember()
-  return `Saved ${saved.file}`
+  return {done: `Saved ${saved.file}`}
 }
 
-function saveAs() {
-  const name = askForFile('Save scene as', current ? within() || baseName(current) : `${fileName()}.json`)
-  return name ? save(name, false) : ''
+function saveAs(first = null) {
+  return askName({
+    title: 'Save scene as',
+    name: current ? within() || baseName(current) : `${fileName()}.json`,
+    about: `Saved in ${startsFrom()}. The name can include a folder.`,
+    action: 'Save',
+    first
+  }, store)
+}
+
+async function save() {
+  const found = await store(current, {overwrite: true})
+  // Its folder could be gone
+  return found.done || saveAs(found)
 }
 
 async function open(name) {
   // Go to another scene, or a new one if there is no name. If it is the current one, it is read again.
 
-  if (essence(state) !== original &&
-      !window.confirm(`Discard the changes to ${current ? baseName(current) : 'this scene'}?`)) {
-    return
-  }
-  const wanted = name === '?' ? askForFile('Open', '') : name
+  const lost = essence(state) !== original
+  const about = `The changes to ${current ? baseName(current) : 'this scene'} are not saved.`
+  let found = {path: ''}
   if (name === '?') {
-    if (!wanted) {
+    found = await askName({
+      title: 'Open scene',
+      name: '',
+      about: `Starts from ${startsFrom()}. The name can include a folder.`,
+      action: 'Open'
+    }, async (wanted, agreed) => {
+      const answer = await ask('/open', {name: wanted, current})
+      return lost && !agreed ? {problem: about, action: 'Discard them and open', agreed: true} : {done: answer}
+    })
+    if (!found) {
       return
     }
+  } else {
+    if (lost && !await askSure({title: 'Discard changes?', about, action: 'Discard'})) {
+      return
+    }
+    if (name) {
+      found = await ask('/open', {name, current})
+    }
   }
-  const {scene, path, files} = wanted ? await ask('/open', {name: wanted, current}) : {path: ''}
+  const {scene, path, files} = found
   const next = scene || structuredClone(info.starter)
   original = essence(next)
   if (path !== current) {
@@ -2016,6 +2059,12 @@ function shortcuts() {
     const key = e.key.toLowerCase()
     if (key === 's') {
       e.preventDefault()
+    }
+    if ($('dialog').open) {
+      // Undo is only about what is typed there
+      return
+    }
+    if (key === 's') {
       if (e.repeat) {
         return
       }
@@ -2090,8 +2139,8 @@ function setup() {
   }
   act('apply', async () => load(await complete(JSON.parse($('json').value))))
   act('save-image', saveImage)
-  act('save-scene', () => current ? save(current, true) : saveAs())
-  act('save-as', saveAs)
+  act('save-scene', () => current ? save() : saveAs())
+  act('save-as', () => saveAs())
   act('copy', async () => {
     const text = JSON.stringify(state, null, 2)
     await navigator.clipboard.writeText(

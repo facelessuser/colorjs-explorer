@@ -26,6 +26,7 @@ const PAGE = Object.fromEntries([
   'spatial.js',
   'geometry.js',
   'picker.js',
+  'dialog.js',
   'common.js'
 ].map(name => [name === 'index.html' ? '/' : `/${name}`, name]))
 // Large enough for an image of any size that is likely to be asked for
