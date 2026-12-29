@@ -43,6 +43,8 @@ test('what makes no sense is refused', () => {
     ["'size' should be", {size: [0, 10]}],
     ['not a recognized color', {background: 'nope'}],
     ['not a recognized color', {camera: {focus: 'nope'}}],
+    ["'offset' should be three numbers", {camera: {offset: [0, 1]}}],
+    ["'offset' should be a list of numbers", {camera: {offset: ['a', 0, 0]}}],
     ['cannot be cut along', {cut: {channel: 'a'}}],
     ["'layers' should be a list", {layers: {}}],
     ["Layer 1: 'type' cannot be", {layers: [{type: 'nope'}]}],
@@ -113,6 +115,20 @@ test('everything on a slice is mapped', () => {
   assert(colors.every(v => v >= 0 && v <= 1))
   // The window has to know how the space is arranged
   assert.equal(options.lay.kind, 'polar')
+})
+
+test('ranges of a slice are only stretched if asked to', () => {
+  const plane = {x: [0.1, 0.2], y: [0, 0.3]}
+  const ranges = (space, more) => {
+    const scene = normalize({view: '2d', space, cut: {channel: 'l', at: 0.7}, plane: {...plane, ...more}, layers: [{type: 'mapped'}]})
+    const {x, y} = lattice(scene.layers[0], scene)
+    return [x, y]
+  }
+  // If both axes have the same scale there is more to see
+  assert(ranges('oklab')[0][0] < 0)
+  assert.deepEqual(ranges('oklab', {stretch: true}), [plane.x, plane.y])
+  // What is left of a color wheel never is
+  assert.deepEqual(ranges('oklch', {stretch: true}), ranges('oklch'))
 })
 
 test('colors can be picked in every space, even if they are far out of range', () => {

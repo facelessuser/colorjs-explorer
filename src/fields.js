@@ -34,8 +34,11 @@ export const SCENE = {
 export const CAMERA = {
   azimuth: ['number', 35],
   elevation: ['number', 25],
+  roll: ['number', 0],
   distance: ['number', 5.6],
-  focus: ['color', '']
+  focus: ['color', ''],
+  // How far away from there the camera looks, along every axis, in the same unit as the distance
+  offset: ['numbers', []]
 }
 export const CUT = {channel: ['text', ''], at: ['number?', null], through: ['color', ''], flip: ['bool', false]}
 // How the cut is laid out when it is all there is to see
@@ -44,7 +47,9 @@ export const PLANE = {
   opposite: ['bool', false],
   even: ['bool', false],
   x: ['range', null],
-  y: ['range', null]
+  y: ['range', null],
+  // Whether those ranges fill the plot, even if both axes would then no longer have the same scale
+  stretch: ['bool', false]
 }
 // How a CIE diagram looks, `white` being what looks white in it
 export const DIAGRAM = {

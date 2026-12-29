@@ -290,7 +290,9 @@ export function lattice(layer, scene) {
   if (!wheel) {
     const flat = axis === 2 && (lay.kind === 'lab' || (polar && plane.polar))
     ;[x, y] = [plane.x || x, plane.y || y]
-    if (plane.x && plane.y && (flat || (scene.proportions === 'true' && !(polar && axis >= 0)))) {
+    const equal = flat || (scene.proportions === 'true' && !(polar && axis >= 0))
+    // What is left of a color wheel is never stretched
+    if (plane.x && plane.y && equal && (!plane.stretch || (flat && polar))) {
       // Both have the same scale, so one of them shows more than it was asked to
       const {size} = scene
       const half = Math.max(x[1] - x[0], y[1] - y[0]) * Math.max(...size) / Math.min(...size) * 0.6

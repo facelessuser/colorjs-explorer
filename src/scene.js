@@ -64,6 +64,9 @@ export function normalize(scene) {
   if (camera.distance < 0.3) {
     throw new SceneError("Camera: 'distance' should be at least 0.3")
   }
+  if (![0, 3].includes(camera.offset.length)) {
+    throw new SceneError("Camera: 'offset' should be three numbers, or none")
+  }
   [result.background, camera.focus, cut.through].filter(Boolean).forEach(parse)
 
   const places = Object.keys(LAYOUTS[space][view === '3d' ? 'cuts' : 'slices'])

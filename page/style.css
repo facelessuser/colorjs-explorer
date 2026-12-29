@@ -52,6 +52,112 @@ body {
   cursor: grabbing;
 }
 
+#scene[data-tool="zoom"] {
+  cursor: crosshair;
+}
+
+#scene[data-tool="closer"] {
+  cursor: ns-resize;
+}
+
+/* Then a finger scrolls the page instead, but tapping twice still doesn't zoom the page */
+#scene[data-tool="none"] {
+  cursor: default;
+  touch-action: manipulation;
+}
+
+#marquee {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  fill: none;
+  inset: 0;
+}
+
+#marquee path {
+  vector-effect: non-scaling-stroke;
+}
+
+#marquee .gone,
+#marquee .cropped {
+  fill: var(--bg);
+  fill-opacity: 0.65;
+  fill-rule: evenodd;
+}
+
+/* It is within the range, but there won't be room for it */
+#marquee .cropped {
+  fill-opacity: 0.35;
+}
+
+/* Lines have to be seen on any color */
+#marquee .under {
+  stroke: var(--bg);
+  stroke-width: 4px;
+}
+
+#marquee .line {
+  stroke: var(--text);
+  stroke-width: 1.5px;
+}
+
+#tools {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#tools button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
+#tools button:enabled:hover {
+  color: var(--text);
+}
+
+#tools [aria-pressed="true"] {
+  color: var(--text);
+  background: var(--field);
+  border-color: var(--line);
+}
+
+/* Fingers need more room */
+@media (pointer: coarse) {
+  #tools button {
+    width: 40px;
+    height: 40px;
+  }
+
+  #tools svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+/* Without anything that hovers, it is always there */
+@media (hover: hover) {
+  #tools {
+    opacity: 0;
+  }
+
+  #view:hover #tools,
+  #tools:focus-within {
+    opacity: 1;
+  }
+}
+
 #status {
   position: absolute;
   bottom: 20px;
@@ -85,6 +191,10 @@ body {
     /* The animation is for when there was nothing before, the transition for when something else was fading away */
     transition: opacity 0.2s ease-out;
     animation: appear 0.2s ease-out;
+  }
+
+  #tools {
+    transition: opacity 0.2s ease-out;
   }
 
   #status.fading {

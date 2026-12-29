@@ -538,8 +538,18 @@ export class Flat {
 
   // ---- Fitting it to a size ----
 
+  get tied() {
+    // Whether both axes have the same scale unless they are stretched, which wheels never are
+    return this.way.equal && !this.way.wheel
+  }
+
+  get equal() {
+    const {stretch, x, y} = this.renderer.scene.plane
+    return this.way.equal && !(this.tied && stretch && (x || y))
+  }
+
   look(width, height) {
-    const {renderer, way: {wheel, equal, chart}, extent} = this
+    const {renderer, way: {wheel, chart}, extent, equal} = this
     const {plane} = renderer.scene
     // A wheel stays round for as long as its middle is the middle of what is shown
     const centered = plane.x && plane.y && plane.x[1] > 0 &&

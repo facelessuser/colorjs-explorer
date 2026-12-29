@@ -11,6 +11,41 @@ const PADDING = 0.08
 // Whether a gamut is filled in where it is cut
 export const faced = ({type, style, face}) => type === 'slice' || style === 'solid' || (style === 'wire' && face)
 
+// Go from one direction toward another one that is at a right angle to it
+const lean = (a, b, by) => a.map((v, d) => v * Math.cos(by) + b[d] * Math.sin(by))
+
+export function aim({azimuth, elevation, roll}) {
+  // Which way is toward the camera, and what is to the right and up for it
+  const [yaw, pitch, tilt] = [azimuth, elevation, roll].map(v => v * Math.PI / 180)
+  const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)]
+  const right = [-Math.sin(yaw), Math.cos(yaw), 0]
+  const up = [-Math.sin(pitch) * Math.cos(yaw), -Math.sin(pitch) * Math.sin(yaw), Math.cos(pitch)]
+  return [back, lean(right, up, tilt), lean(up, right, -tilt)]
+}
+
+export function swing([back, right, up], x, y) {
+  // Go around by degrees toward what is to the right and up for the camera, wherever that is
+  const far = Math.hypot(x, y)
+  if (!far) {
+    return [back, right, up]
+  }
+  // All at once, so that going back the same way ends where it started
+  const [a, b] = [x / far, y / far]
+  const way = right.map((v, d) => v * a + up[d] * b)
+  const by = far * Math.PI / 180
+  const change = lean(way, back, -by).map((v, d) => v - way[d])
+  return [lean(back, way, by), right.map((v, d) => v + change[d] * a), up.map((v, d) => v + change[d] * b)]
+}
+
+export function angles([back, right]) {
+  // The other way around
+  const degrees = v => v * 180 / Math.PI
+  const elevation = degrees(Math.asin(clamp(back[2], -1, 1)))
+  const azimuth = degrees(Math.atan2(back[1], back[0]))
+  const [, level, up] = aim({azimuth, elevation, roll: 0})
+  return {azimuth, elevation, roll: degrees(Math.atan2(dot(right, up), dot(right, level)))}
+}
+
 export class Spatial {
   constructor(renderer) {
     this.renderer = renderer
@@ -106,18 +141,10 @@ export class Spatial {
     const {renderer} = this
     const {camera, projection} = renderer.scene
     const {distance} = camera
-    const yaw = camera.azimuth * Math.PI / 180
-    const pitch = camera.elevation * Math.PI / 180
     const flat = projection === 'orthographic'
-    const back = [Math.cos(pitch) * Math.cos(yaw), Math.cos(pitch) * Math.sin(yaw), Math.sin(pitch)]
-    const right = [-Math.sin(yaw), Math.cos(yaw), 0]
-    const up = [
-      back[1] * right[2] - back[2] * right[1],
-      back[2] * right[0] - back[0] * right[2],
-      back[0] * right[1] - back[1] * right[0]
-    ]
+    const [back, right, up] = aim(camera)
     const {to, was} = renderer.target
-    const target = was ? blend(was, to, renderer.morph) : to
+    const target = (was ? blend(was, to, renderer.morph) : to).map((v, d) => v + (camera.offset[d] ?? 0))
     const eye = back.map((v, d) => v * distance + target[d])
     // Fit the scene to the narrowest side
     const tall = height - renderer.foot
@@ -151,7 +178,9 @@ export class Spatial {
         [eye.map((v, d) => v + (right[d] * nx + up[d] * ny) * distance), back.map(v => -v)] :
         [eye, right.map((v, d) => v * nx + up[d] * ny - back[d])]
     }
-    renderer.view = {width, height, back, right, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
+    // How far to go to move what the camera looks at by pixels
+    const across = (dx, dy) => right.map((v, d) => 2 * distance * (v * dx / width / sx - up[d] * dy / height / sy))
+    renderer.view = {width, height, back, right, across, eye: flat ? back.map(v => v * 1000) : eye, project, ray}
     if (renderer.scene.title && camera.elevation < 0) {
       // The grid is on top, so keep what is written around it out of the title, unless it takes more than a bit
       const highest = Math.min(...this.signs().map(({point}) => project(point))
@@ -305,7 +334,7 @@ export class Spatial {
   }
 
   drawAxes(pen) {
-    const {fit, layout: {names}, scene: {theme: name, walls}, view: {project, right}} = this.renderer
+    const {fit, layout: {names}, scene: {theme: name, walls}, view: {project, back, right}} = this.renderer
     const along = (v, d) => this.renderer.along(v, d)
     const theme = THEMES[name]
     const z = this.ground()
@@ -325,7 +354,11 @@ export class Spatial {
     let corner = null
     if (fit.kind === 'polar') {
       const [, reach] = this.edges()[0]
-      corner = [0, 1].map(d => -right[d] * reach * (walls ? 1 : 1.2))
+      // One end of the wall, whichever is on the left
+      const a = Math.atan2(back[1], back[0])
+      const side = [-Math.sin(a), Math.cos(a)]
+      const way = side[0] * right[0] + side[1] * right[1] < 0 ? 1 : -1
+      corner = side.map(v => v * way * reach * (walls ? 1 : 1.2))
     } else {
       const [x, y] = this.edges()
       // The corner that is furthest left, where it can't cover the solid
@@ -337,6 +370,8 @@ export class Spatial {
     const [x1, y1] = project([...corner, top])
     // Looking straight down, there is no height to label
     if (Math.hypot(x1 - x0, y1 - y0) > 60) {
+      // It may lie on its side if the camera is tilted, with everything below it instead of to the left
+      const lying = Math.abs(x1 - x0) > Math.abs(y1 - y0)
       const marks = this.ticks(2).map(t => [t, ...project([...corner, along(t, 2)])])
       pen.strokeStyle = gray(theme.muted)
       pen.lineWidth = 1
@@ -345,7 +380,7 @@ export class Spatial {
       pen.lineTo(x1, y1)
       for (const [, x, y] of marks) {
         pen.moveTo(x, y)
-        pen.lineTo(x - 5, y)
+        pen.lineTo(lying ? x : x - 5, lying ? y + 5 : y)
       }
       if (!walls) {
         // Otherwise, the edge of a wall is right there
@@ -353,8 +388,12 @@ export class Spatial {
       }
       pen.font = `12px ${MONO}`
       pen.fillStyle = gray(theme.muted)
-      pen.textAlign = 'right'
+      pen.textAlign = lying ? 'center' : 'right'
       marks.forEach(([t, x, y]) => {
+        if (lying) {
+          pen.fillText(tidy(t), x, y + 14)
+          return
+        }
         // Go past what is already there
         const {width} = pen.measureText(tidy(t))
         const other = walls && taken.find(([a, b, line]) => a < x - 5 && b > x - 13 - width && Math.abs(line - y) < 13)
@@ -364,7 +403,9 @@ export class Spatial {
       pen.fillStyle = gray(theme.text)
       pen.textAlign = 'center'
       // On the side that is away from the grid
-      pen.fillText(names[2], z > 0 ? x0 : x1, z > 0 ? y0 + 16 : y1 - 16)
+      const [[ax, ay], [bx, by]] = z > 0 ? [[x1, y1], [x0, y0]] : [[x0, y0], [x1, y1]]
+      const far = 16 / Math.hypot(bx - ax, by - ay)
+      pen.fillText(names[2], bx + (bx - ax) * far, by + (by - ay) * far)
     }
   }
 

@@ -51,6 +51,16 @@ export class Chart {
     return this.renderer.chart
   }
 
+  get tied() {
+    // Whether both axes have the same scale unless they are stretched
+    return this.chart.equal
+  }
+
+  get equal() {
+    const {stretch, x, y} = this.renderer.scene.plane
+    return this.tied && !(stretch && (x || y))
+  }
+
   paint(color, series) {
     // Get the color of a curve, which is either its own or tells what it belongs to
     const {theme, display} = this.renderer.scene
@@ -148,7 +158,7 @@ export class Chart {
       }
     })
     const first = this.panels[0]
-    if (chart.equal) {
+    if (this.equal) {
       // Slopes should look as steep as they are
       const unit = Math.max((x[1] - x[0]) / w, (first.y[1] - first.y[0]) / h)
       const around = ([a, b], size) => [(a + b - unit * size) / 2, (a + b + unit * size) / 2]
@@ -268,7 +278,7 @@ export class Chart {
       const span = (y[1] - y[0]) / Math.max(2, h / room)
       const values = log ?
         powers(y, h / room) :
-        ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
+        ticks(y, Math.max(2, h / (this.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
       write(name, left, top - 13, 'left', `700 14px ${MONO}`)
       if (note) {
         write(note, left + pen.measureText(name).width + 14, top - 13, 'left', small, theme.muted)

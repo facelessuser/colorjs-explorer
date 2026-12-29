@@ -163,23 +163,31 @@ function set(box, value) {
   box.dispatchEvent(new Event('change', {bubbles: true}))
 }
 
-function point(type, x, y) {
+function point(type, x, y, options = {}) {
   const canvas = $('scene')
   const {left, top, width, height} = canvas.getBoundingClientRect()
   canvas.dispatchEvent(new PointerEvent(type, {
     clientX: left + width / 2 + x,
     clientY: top + height / 2 + y,
     pointerId: 1,
-    bubbles: true
+    bubbles: true,
+    ...options
   }))
 }
 
-function drag(dx, dy) {
-  point('pointerdown', 0, 0)
-  point('pointermove', dx / 2, dy / 2)
-  point('pointermove', dx, dy)
-  point('pointerup', dx, dy)
+function drag(dx, dy, options = {}) {
+  point('pointerdown', 0, 0, options)
+  point('pointermove', dx / 2, dy / 2, options)
+  point('pointermove', dx, dy, options)
+  point('pointerup', dx, dy, options)
 }
+
+// What dragging is about to select
+const marked = () => $('marquee').hasAttribute('hidden') ? '' : document.querySelector('#marquee .line').getAttribute('d')
+const using = name => document.querySelector(`#tools [data-tool="${name}"]`)
+const extent = ([a, b]) => b - a
+// Ranges are only as exact as they need to be
+const alike = (a, b, text) => a.forEach((v, i) => near(v, b[i], text, extent(b) * 2e-3))
 
 function scroll(deltaY) {
   const {left, top, width, height} = $('scene').getBoundingClientRect()
@@ -191,7 +199,7 @@ function scroll(deltaY) {
   }))
 }
 
-const press = key => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true}))
+const press = (key, options = {}) => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true, ...options}))
 
 const errors = () => [...document.querySelectorAll('#layers .error')].map(e => e.textContent)
 
@@ -214,14 +222,257 @@ const TESTS = {
     same(Number(control('Azimuth').value), camera.azimuth, 'number in the panel')
   },
 
+  async 'zoom and move with tools in 3D'() {
+    const camera = {azimuth: 30, elevation: 20, distance: 4}
+    await show({camera})
+    const shown = () => ['turn', 'zoom', 'move'].map(name => using(name).ariaPressed)
+    same([shown(), $('scene').dataset.tool], [['true', 'false', 'false'], 'turn'], 'tools')
+    check($('lock').hidden && !using('turn').hidden, 'There are no proportions to lock, but it can rotate')
+
+    // Going up gets closer, and going back undoes that
+    using('zoom').click()
+    same([shown(), $('scene').dataset.tool], [['false', 'true', 'false'], 'closer'], 'tools for zooming')
+    drag(30, -100)
+    await settle()
+    const larger = $('scene').clientWidth / drawn().view.width
+    near(state().camera.distance, 4 * Math.exp(-0.6 / larger), 'distance', 0.011)
+    same([state().camera.azimuth, state().camera.elevation], [30, 20], 'angles after zooming')
+    point('pointerdown', 0, 0)
+    point('pointermove', 0, 90)
+    point('pointermove', 0, 0)
+    point('pointerup', 0, 0)
+    drag(0, 2000)
+    await settle()
+    same(state().camera.distance, 16, 'distance as far away as possible')
+
+    // What is under the pointer follows it
+    const follows = async (move, dx, dy) => {
+      const before = drawn().view.project(drawn().target.to)
+      move()
+      await settle()
+      const after = drawn().view.project(drawn().target.to)
+      near(after[0] - before[0], dx / larger, 'moved across', 0.1)
+      near(after[1] - before[1], dy / larger, 'moved down', 0.1)
+    }
+    await show({camera})
+    await follows(() => drag(40, 30, {shiftKey: true}), 40, 30)
+    same(state().camera.distance, 4, 'distance after moving')
+    same(control('Offset').value, state().camera.offset.join('; '), 'offset in the panel')
+    using('move').click()
+    await follows(() => drag(-60, 20), -60, 20)
+    const {offset} = state().camera
+    // Shift rotates now
+    drag(20, 0, {shiftKey: true})
+    await settle()
+    same([state().camera.azimuth, state().camera.offset], [21, offset], 'camera after rotating with Shift')
+    press('ArrowLeft', {shiftKey: true})
+    await settle()
+    check(state().camera.offset.join() !== offset.join(), 'It should move with the keyboard')
+    same(state().camera.azimuth, 21, 'azimuth after moving with the keyboard')
+
+    // Back to where it started, which is the default for a new scene
+    const reset = {azimuth: 35, elevation: 25, roll: 0, distance: 5.6, focus: '', offset: []}
+    check(!$('home').disabled, 'It can go back')
+    $('home').click()
+    await settle()
+    same(state().camera, reset, 'camera after going back')
+    check($('home').disabled, 'It is already there')
+    drag(50, 0)
+    $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    await settle()
+    same(state().camera, reset, 'camera after a double-click')
+
+    // Nothing at all
+    using('move').click()
+    same(shown(), ['false', 'false', 'false'], 'tools after turning it off')
+    drag(50, 50)
+    await settle()
+    same(state().camera, reset, 'camera without a tool')
+    using('turn').click()
+  },
+
+  async 'orbit in any direction'() {
+    const angles = () => [state().camera.azimuth, state().camera.elevation, Math.abs(state().camera.roll)]
+    const place = {azimuth: 30, elevation: 20, distance: 5}
+    await show({camera: {...place, elevation: 0}})
+    using('orbit').click()
+    same([using('orbit').ariaPressed, $('scene').dataset.tool], ['true', 'orbit'], 'tool')
+    // It is no different from rotating if it is level
+    drag(20, 0)
+    await settle()
+    same(angles(), [21, 0, 0], 'angles after going sideways')
+    press('ArrowLeft')
+    press('ArrowUp')
+    await settle()
+    same(angles(), [26, 5, 0], 'angles after using the keyboard')
+
+    // Over the top, where it is upside down
+    await show({camera: place})
+    drag(0, 200)
+    await settle()
+    same(angles(), [210, 70, 180], 'angles after going over the top')
+    same(Number(control('Roll').value), state().camera.roll, 'number in the panel')
+
+    // It ends where it started, no matter in how many steps, but going around tilts it
+    const along = async (...corners) => {
+      let [x, y] = [0, 0]
+      point('pointerdown', x, y)
+      for (const [nx, ny] of corners) {
+        for (let i = 1; i <= 9; i++) {
+          point('pointermove', x + (nx - x) * i / 9, y + (ny - y) * i / 9)
+        }
+        [x, y] = [nx, ny]
+      }
+      point('pointerup', x, y)
+      await settle()
+    }
+    await show({camera: place})
+    await along([137, 91], [0, 0])
+    same(angles(), [30, 20, 0], 'angles after going back')
+    await along([100, 0], [100, 100], [0, 100], [0, 0])
+    check(angles()[2] > 5, 'It should be tilted after going around')
+    scroll(-50)
+    await settle()
+    check(angles()[2] > 5, 'It should still be tilted after zooming')
+    $('home').click()
+    await settle()
+    same(state().camera.roll, 0, 'roll after going back')
+
+    // Rotating is around the vertical axis, so choosing that levels it
+    await show({camera: {...place, roll: 40}})
+    using('turn').click()
+    await settle()
+    same(angles(), [30, 20, 0], 'angles after choosing to rotate')
+    // A scene can still be tilted, and then it follows the pointer
+    await show({camera: {...place, roll: 90}})
+    drag(20, 0)
+    await settle()
+    same(angles(), [30, 11, 90], 'angles of a scene on its side')
+  },
+
+  async 'look somewhere else'() {
+    await show({space: 'oklab', camera: {offset: [0.5, 0, 0.25]}})
+    const {eye} = drawn().view
+    set(control('Offset'), '')
+    await settle()
+    ;[0.5, 0, 0.25].forEach((v, d) => near(eye[d] - drawn().view.eye[d], v, 'where the camera is', 1e-6))
+    set(control('Offset'), '1; 0.5')
+    await settle()
+    same(state().camera.offset, [1, 0.5, 0], 'offset without the last number')
+
+    // Other spaces have something else there, but it is back along with this one
+    set(control('Space'), 'srgb')
+    await settle()
+    same([state().camera.offset, control('Offset').value], [[], ''], 'offset in another space')
+    drag(40, 0, {shiftKey: true})
+    await settle()
+    $('undo').click()
+    await settle()
+    same([state().space, state().camera.offset], ['oklab', [1, 0.5, 0]], 'offset after going back')
+    // A color to look at is in the middle
+    set(control('Focus'), 'red')
+    await settle()
+    same(state().camera.offset, [], 'offset after choosing a color')
+  },
+
+  async 'pinch'() {
+    const [one, two] = [1, 2].map(pointerId => ({pointerId, pointerType: 'touch'}))
+    const pinch = () => {
+      // Twice as far apart, and to the right
+      point('pointerdown', -40, 0, one)
+      point('pointerdown', 40, 0, two)
+      point('pointermove', -60, 0, one)
+      point('pointermove', 100, 0, two)
+    }
+    const rest = () => {
+      // The finger that is left does nothing, until it is used again
+      point('pointerup', -60, 0, one)
+      point('pointermove', 0, 90, two)
+      point('pointerup', 0, 90, two)
+    }
+    await show({camera: {azimuth: 30, elevation: 20, distance: 4}})
+    pinch()
+    await settle()
+    const {camera} = state()
+    near(camera.distance, 2, 'distance', 0.011)
+    same([camera.azimuth, camera.elevation], [30, 20], 'angles')
+    check(camera.offset.length, 'It should have moved')
+    rest()
+    await settle()
+    same(state().camera, camera, 'camera after one finger is gone')
+    drag(20, 0, one)
+    await settle()
+    same(state().camera.azimuth, 21, 'azimuth after rotating again')
+    await wait(500)
+    for (let i = 0; i < 2; i++) {
+      point('pointerdown', 0, 0, one)
+      point('pointerup', 0, 0, one)
+    }
+    await settle()
+    same([state().camera.distance, state().camera.offset], [5.6, []], 'camera after tapping twice')
+
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
+    const {x, y} = drawn().stage.frame
+    pinch()
+    same(marked(), '', 'selection')
+    await settle()
+    const {plane} = state()
+    near(extent(plane.x), extent(x) / 2, 'range going across', 1e-3)
+    near(extent(plane.y), extent(y) / 2, 'range going up', 1e-3)
+    same(plane.stretch, false, 'stretched')
+    rest()
+    await settle()
+    same(state().plane, plane, 'ranges after one finger is gone')
+
+    // The first one may be the one that stays, and it can also be interrupted
+    pinch()
+    point('pointercancel', 100, 0, two)
+    await settle()
+    const after = state().plane
+    point('pointermove', 50, 50, one)
+    point('pointerup', 50, 50, one)
+    await settle()
+    same(state().plane, after, 'ranges after it was interrupted')
+  },
+
   async 'a wheel stays round'() {
     await show({view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}})
     check(drawn().stage.frame.whole, 'It should start out round')
     const {reach} = drawn().stage.frame
-    drag(60, 30)
+    // There is nowhere to move it to
+    check(using('move').disabled && $('lock').disabled, 'It can only be zoomed')
+    drag(60, 30, {shiftKey: true})
     await settle()
     check(drawn().stage.frame.whole, 'It should still be round after dragging')
     same(state().plane.x, null, 'range after dragging')
+
+    // The circle goes through the pointer, no matter where it started
+    const {left, top, w, h} = drawn().stage.frame
+    const middle = $('scene').getBoundingClientRect()
+    const larger = middle.width / drawn().view.width
+    const [mx, my] = [(left + w / 2) * larger - middle.width / 2, (top + h / 2) * larger - middle.height / 2]
+    const edge = Math.min(w, h) / 2 * larger
+    const to = (type, part) => point(type, mx + edge * part, my)
+    to('pointerdown', 0.5)
+    same(marked(), '', 'selection before it moved')
+    to('pointermove', 0.7)
+    // It stays when going back to where it started, and when going too far
+    for (const part of [0.6, 0.5, 0.4, 0, 0.9, 1, 1.2]) {
+      to('pointermove', part)
+      check(marked(), `There should be a circle at ${part}`)
+    }
+    to('pointerup', 1.2)
+    await settle()
+    same(state().plane.x, null, 'range after going too far')
+    to('pointerdown', 0.8)
+    to('pointermove', 0.5)
+    to('pointerup', 0.5)
+    await settle()
+    check(drawn().stage.frame.whole, 'It should be round after selecting a circle')
+    near(drawn().stage.frame.reach, reach / 2, 'reach of the circle', reach * 1e-3)
+    same(marked(), '', 'selection afterward')
+    $('home').click()
+    await settle()
     scroll(-300)
     await settle()
     const {frame} = drawn().stage
@@ -237,7 +488,7 @@ const TESTS = {
   async 'move and zoom in 2D'() {
     await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
     const {x, y, w} = drawn().stage.frame
-    drag(50, 0)
+    drag(50, 0, {shiftKey: true})
     await settle()
     const moved = state().plane
     check(moved.x[0] < x[0] && moved.x[1] < x[1], 'Dragging to the right should show what is to the left')
@@ -252,6 +503,211 @@ const TESTS = {
     $('scene').dispatchEvent(new MouseEvent('dblclick'))
     await settle()
     same(state().plane.x, null, 'range after a double click')
+  },
+
+  async 'zoom by dragging'() {
+    const scene = {view: '2d', space: 'hsl', proportions: 'cube', cut: {channel: 'h', at: 30}}
+    await show(scene)
+    const {frame} = drawn().stage
+    check($('lock').disabled, 'There are no proportions to keep')
+    check($('home').disabled, 'Everything is shown')
+    // How it goes depends on where the pointer is, so it can change until it is released
+    point('pointerdown', 0, 0)
+    point('pointermove', 3, 2)
+    same(marked(), '', 'selection before it moved')
+    point('pointermove', 100, 5)
+    check(/^M\S+ \S+V\S+M\S+ \S+V\S+$/.test(marked()), `There should be two upright lines: ${marked()}`)
+    point('pointermove', 5, 100)
+    check(/^M\S+ \S+H\S+M\S+ \S+H\S+$/.test(marked()), `There should be two level lines: ${marked()}`)
+    point('pointermove', 100, 80)
+    check(marked().endsWith('Z'), 'There should be a box')
+    point('pointermove', 1, 1)
+    same(marked(), '', 'selection back at the start')
+    point('pointerup', 1, 1)
+    await settle()
+    same(state().plane.x, null, 'range after going back')
+
+    // As there is only so much room for a finger to stray, that is how long the lines are
+    point('pointerdown', 0, 0)
+    point('pointermove', 100, 0)
+    const [, from, to] = marked().match(/^M\S+ (\S+)V([^M]+)M/)
+    near(to - from, 40, 'length of the lines')
+    point('pointerup', 100, 0)
+    await settle()
+    const {x} = state().plane
+    const larger = $('view').clientWidth / drawn().view.width
+    near(extent(x) / extent(frame.x), 100 / larger / frame.w, 'part across', 5e-3)
+    same([state().plane.y, state().plane.stretch], [null, false], 'what goes up, and whether it is stretched')
+    alike(drawn().stage.frame.y, frame.y, 'range going up that is drawn')
+    drag(3, 80)
+    await settle()
+    same(state().plane.x, x, 'range going across')
+    check(extent(state().plane.y) < extent(frame.y) / 2, 'It should show less going up')
+    drag(-60, -50)
+    await settle()
+    check(extent(state().plane.x) < extent(x) / 2, 'It should show less after a box')
+    check(!$('home').disabled, 'Not everything is shown')
+    // There is an end to it, before numbers run out of digits
+    for (let i = 0; i < 9; i++) {
+      drag(20, 20)
+      await frames()
+    }
+    await settle()
+    check(state().plane.x[0] < state().plane.x[1], 'There should still be a range')
+    $('home').click()
+    await settle()
+    same([state().plane.x, state().plane.y], [null, null], 'ranges after showing everything')
+
+    // Escape, another finger, or the system can put an end to it
+    for (const end of [
+      () => window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})),
+      () => point('pointerdown', 50, 50, {pointerId: 2}),
+      () => point('pointercancel', 100, 80)
+    ]) {
+      point('pointerdown', 0, 0)
+      point('pointermove', 100, 80)
+      check(marked(), 'There should be a box')
+      end()
+      same(marked(), '', 'selection after it ended')
+      point('pointermove', 120, 80)
+      same(marked(), '', 'selection after moving on')
+      point('pointerup', 50, 50, {pointerId: 2})
+      point('pointerup', 120, 80)
+      await settle()
+      same(state().plane.x, null, 'range after it ended')
+    }
+
+    // Panels on top of each other only share what is across
+    await show({view: 'channels', layers: [{type: 'interpolate'}]})
+    drag(0, 80)
+    await settle()
+    same(state().plane.x, null, 'range after going up')
+    drag(80, 80)
+    await settle()
+    check(state().plane.x && state().plane.y === null, 'It should show less going across')
+  },
+
+  async 'keep the proportions'() {
+    const flat = {view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}
+    const shape = ({x, y, w, h}) => extent(x) / w / (extent(y) / h)
+    for (const scene of [flat, {view: 'cie'}]) {
+      await show(scene)
+      const {frame} = drawn().stage
+      near(shape(frame), 1, 'shape', 1e-6)
+      same([$('lock').disabled, $('lock').ariaPressed], [false, 'false'], 'lock')
+      // Moving, and zooming everything, doesn't stretch
+      drag(20, 0, {shiftKey: true})
+      scroll(-50)
+      await settle()
+      same(state().plane.stretch, false, 'stretched after moving')
+      $('home').click()
+      await settle()
+      drag(100, 0)
+      await settle()
+      same(state().plane.stretch, true, 'stretched')
+      check(extent(drawn().stage.frame.x) < extent(frame.x) / 2, 'It should show less going across')
+      alike(drawn().stage.frame.y, frame.y, `range going up in ${scene.view}`)
+
+      // This is what it was asked to show, along with what there is room for
+      const {x} = state().plane
+      $('lock').click()
+      await settle()
+      same([$('lock').ariaPressed, state().plane.stretch, state().plane.x], ['true', false, x], 'after locking it')
+      near(shape(drawn().stage.frame), 1, 'shape after locking it', 1e-6)
+      $('home').click()
+      await settle()
+      drag(100, 0)
+      await settle()
+      near(shape(drawn().stage.frame), 1, 'shape after zooming', 1e-6)
+      alike(drawn().stage.frame.x, x, 'range going across')
+      check(extent(drawn().stage.frame.y) < extent(frame.y) / 2, 'What goes up should follow')
+      drag(4, 60)
+      await settle()
+      near(shape(drawn().stage.frame), 1, 'shape after zooming again', 1e-6)
+      $('lock').click()
+      same($('lock').ariaPressed, 'false', 'lock after using it again')
+      $('home').click()
+      await settle()
+      same(state().plane.stretch, false, 'stretched after showing everything')
+    }
+    // It is a part of the scene, but not of other axes
+    await show({...flat, plane: {x: [-0.1, 0.1], y: [-0.3, 0.3], stretch: true}})
+    alike(drawn().stage.frame.x, [-0.1, 0.1], 'range of a scene')
+    alike(drawn().stage.frame.y, [-0.3, 0.3], 'range of a scene')
+    set(control('Space'), 'lab')
+    await until(() => drawn().scene.space === 'lab', 'the other space is shown')
+    await settle()
+    same([state().plane.x, state().plane.stretch], [null, false], 'after choosing another space')
+  },
+
+  async 'choose what dragging does'() {
+    const tools = () => ['zoom', 'move'].map(name => using(name).ariaPressed)
+    // Another one is chosen in 3D
+    await show({})
+    using('move').click()
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}})
+    check(!$('tools').hidden && using('turn').hidden, 'There should be tools in 2D, but nothing to rotate')
+    same([tools(), $('scene').dataset.tool], [['true', 'false'], 'zoom'], 'tools')
+    // The other one is used for as long as Shift is held
+    const shift = type => window.dispatchEvent(new KeyboardEvent(type, {key: 'Shift'}))
+    shift('keydown')
+    same(tools(), ['false', 'true'], 'tools with Shift')
+    shift('keyup')
+    same(tools(), ['true', 'false'], 'tools without Shift')
+
+    const size = () => extent(drawn().stage.frame.x)
+    const before = size()
+    using('move').click()
+    same(tools(), ['false', 'true'], 'tools after choosing the other')
+    drag(50, 0)
+    await settle()
+    near(size(), before, 'size after moving', before * 1e-3)
+    check(state().plane.x, 'It should have moved')
+    drag(100, 0, {shiftKey: true})
+    await settle()
+    check(size() < before, 'It should zoom with Shift')
+    point('pointermove', 0, 0)
+    point('pointerleave', 0, 0)
+    same(tools(), ['false', 'true'], 'tools afterward')
+
+    // Neither
+    using('move').click()
+    same([tools(), $('scene').dataset.tool], [['false', 'false'], 'none'], 'tools after turning it off')
+    const {plane} = state()
+    drag(60, 40)
+    await settle()
+    same(state().plane, plane, 'ranges')
+    using('zoom').click()
+    same(tools(), ['true', 'false'], 'tools at the end')
+    await show({})
+    same($('scene').dataset.tool, 'move', 'tool in 3D')
+    using('turn').click()
+  },
+
+  async 'tap twice'() {
+    const plane = {x: [-0.1, 0.1], y: [-0.1, 0.1]}
+    const finger = {pointerType: 'touch'}
+    const tap = (x = 0) => {
+      point('pointerdown', x, 0, finger)
+      point('pointerup', x, 0, finger)
+    }
+    await show({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane})
+    // Neither of these is
+    tap()
+    tap(120)
+    await wait(500)
+    tap(120)
+    point('pointerdown', 0, 0)
+    point('pointerup', 0, 0)
+    point('pointerdown', 0, 0)
+    point('pointerup', 0, 0)
+    await settle()
+    same(state().plane.x, plane.x, 'range')
+    await wait(500)
+    tap()
+    tap(5)
+    await settle()
+    same(state().plane.x, null, 'range after tapping twice')
   },
 
   async 'move and zoom in a chart'() {
@@ -1290,6 +1746,64 @@ const TESTS = {
     await quiet()
     check(state().background, 'There should be a background')
     same(shown(), 'keys', 'name, as nothing was left out')
+  },
+
+  async 'go back to the initial view'() {
+    careless = true
+    const home = $('home')
+    const save = async scene => {
+      await show(scene)
+      await saveOver('flat')
+      await until(() => !$('status').textContent, 'it stops saying so')
+      await settle()
+    }
+    const camera = {azimuth: 50, elevation: 30, roll: 10, distance: 4, focus: '', offset: [0.2, 0, 0]}
+    await save({space: 'oklab', camera})
+    check(home.disabled, 'It was just saved like this')
+    drag(40, 30)
+    drag(40, 30, {shiftKey: true})
+    scroll(100)
+    set(control('Theme'), 'light')
+    await settle()
+    check(!home.disabled, 'It is seen from somewhere else')
+    home.click()
+    await settle()
+    same([state().camera, state().theme], [camera, 'light'], 'camera, and what else was changed')
+    // This is somewhere else in another space
+    set(control('Space'), 'srgb')
+    await settle()
+    drag(40, 30, {shiftKey: true})
+    await settle()
+    home.click()
+    await settle()
+    same(state().camera, {...camera, offset: []}, 'camera in another space')
+
+    // What is saved may only be a part of it, so it can also show everything
+    const [x, y] = [[-0.1, 0.1], [-0.2, 0.2]]
+    const ranges = () => [state().plane.x, state().plane.y, state().plane.stretch]
+    await save({view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}, plane: {x, y, stretch: true}})
+    drag(60, 40)
+    await settle()
+    check(home.title.startsWith('Back'), home.title)
+    home.click()
+    await settle()
+    same(ranges(), [x, y, true], 'ranges')
+    check(home.title.startsWith('Show everything'), home.title)
+    home.click()
+    await settle()
+    same(ranges(), [null, null, false], 'ranges after doing it again')
+    $('scene').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    await settle()
+    same(ranges(), [x, y, true], 'ranges after a double-click')
+    // These are other axes
+    set(control('Hold'), 'a')
+    await settle()
+    check(home.disabled, 'Everything is shown')
+    drag(60, 40)
+    await settle()
+    home.click()
+    await settle()
+    same(ranges(), [null, null, false], 'ranges of another slice')
   },
 
   async 'reset the range in 2D'() {
