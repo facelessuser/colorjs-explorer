@@ -12,6 +12,28 @@ const nearest = (list, v) => {
   return v - list[low] < list[high] - v ? low : high
 }
 
+// Luminance is better told apart by how many times brighter something is
+const logarithm = v => Math.log10(Math.max(v, 1e-9))
+
+function powers([lo, hi], count) {
+  // Get values that are easy to read, about evenly spaced no matter how large they are
+  const found = steps => {
+    const list = []
+    for (let n = Math.floor(lo); n <= hi; n++) {
+      list.push(...steps.map(s => Number((s * 10 ** n).toPrecision(3))))
+    }
+    return list.filter(v => logarithm(v) >= lo - 1e-9 && logarithm(v) <= hi + 1e-9)
+  }
+  const choices = [[1, 2, 5], [1, 3], [1]].map(found)
+  if (choices[0].length < 3) {
+    // This close, it is about the same as if they were evenly spaced
+    const [from, to] = [10 ** lo, 10 ** hi]
+    const step = niceStep(to - from, count)
+    return Array.from({length: Math.floor(to / step) - Math.ceil(from / step) + 1}, (_, i) => (Math.ceil(from / step) + i) * step)
+  }
+  return choices.find(c => c.length <= Math.max(2, count)) || choices.at(-1)
+}
+
 export class Chart {
   constructor(renderer) {
     this.renderer = renderer
@@ -79,7 +101,7 @@ export class Chart {
     const [left, right] = [Math.max(72, Math.min(beside, width * 0.4)), 28]
     this.renderer.view = {width, height}
     const w = Math.max(20, width - left - right)
-    let x = plane.x || chart.x.range
+    let x = this.scaled(plane.x || chart.x.range, chart.x.log)
 
     // What is above the panels: names, and colors
     let top = 76
@@ -122,7 +144,7 @@ export class Chart {
         top: top + gap + i * (h + gap),
         h,
         // Several panels have nothing in common that could be zoomed
-        y: count === 1 && plane.y || this.extent(panel, curves, dots)
+        y: this.scaled(count === 1 && plane.y || this.extent(panel, curves, dots), panel.log)
       }
     })
     const first = this.panels[0]
@@ -136,9 +158,19 @@ export class Chart {
     this.frame = {left, top: first.top, w, h: height - 60 - first.top, x, y: count === 1 ? first.y : [0, 1]}
   }
 
+  scaled(range, log) {
+    return log ? range.map(logarithm) : range
+  }
+
+  typed(x, y) {
+    // Get ranges as they would be typed
+    const back = (range, log) => log && range ? range.map(v => 10 ** clamp(v, -8, 12)) : range
+    return [back(x, this.chart.x.log), back(y, this.chart.panels[0].log)]
+  }
+
   across(v) {
     const {left, w, x} = this.frame
-    return left + (v - x[0]) / (x[1] - x[0]) * w
+    return left + ((this.chart.x.log ? logarithm(v) : v) - x[0]) / (x[1] - x[0]) * w
   }
 
   at(px, py) {
@@ -226,13 +258,17 @@ export class Chart {
       (_, n) => Number(((Math.ceil(lo / step - 1e-6) + n) * step).toPrecision(12))
     )
     const wide = (x[1] - x[0]) / Math.max(2, w / 80)
-    const along = ticks(x, Math.max(2, w / 80), chart.x.turn ? angleStep(wide, chart.x.turn) : undefined)
+    const along = chart.x.log ?
+      powers(x, w / 60) :
+      ticks(x, Math.max(2, w / 80), chart.x.turn ? angleStep(wide, chart.x.turn) : undefined)
     // Low panels still need more than a single value
     const room = chart.beside ? 26 : 45
-    this.panels.forEach(({name, note, turn: whole, top, h, y, curves, dots, guides}) => {
-      const up = v => top + h - (v - y[0]) / (y[1] - y[0]) * h
+    this.panels.forEach(({name, note, turn: whole, log, top, h, y, curves, dots, guides}) => {
+      const up = v => top + h - ((log ? logarithm(v) : v) - y[0]) / (y[1] - y[0]) * h
       const span = (y[1] - y[0]) / Math.max(2, h / room)
-      const values = ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
+      const values = log ?
+        powers(y, h / room) :
+        ticks(y, Math.max(2, h / (chart.equal ? 80 : room)), whole ? angleStep(span, whole) : undefined)
       write(name, left, top - 13, 'left', `700 14px ${MONO}`)
       if (note) {
         write(note, left + pen.measureText(name).width + 14, top - 13, 'left', small, theme.muted)
@@ -268,15 +304,33 @@ export class Chart {
       pen.rect(left, top, w, h)
       pen.clip()
       pen.lineJoin = 'round'
-      for (const {points: [[ax, ay], [bx, by]], series, width} of guides) {
+      const labels = []
+      for (const {points: [[ax, ay], [bx, by]], series, width, label} of guides) {
         pen.setLineDash([width * 3, width * 2])
         pen.strokeStyle = this.paint(null, series ?? 0)
         pen.lineWidth = width
         pen.beginPath()
-        pen.moveTo(this.across(ax), up(ay))
-        pen.lineTo(this.across(bx), up(by))
+        // Those without a position go from one side to the other
+        const [fx, tx] = [ax === null ? left : this.across(ax), bx === null ? left + w : this.across(bx)]
+        const [fy, ty] = [ay === null ? top : up(ay), by === null ? top + h : up(by)]
+        pen.moveTo(fx, fy)
+        pen.lineTo(tx, ty)
         pen.stroke()
         pen.setLineDash([])
+        if (label) {
+          // Next to the line, on the side with room for it
+          pen.font = small
+          const size = pen.measureText(label).width + 14
+          const past = fx === tx && fx + size > left + w
+          const from = past ? fx - size : fx
+          // Those that would be on top of each other are, one after another, above the last
+          const close = labels.filter(([a, b]) => a < from + size && from < b).map(([, , v]) => v - 16)
+          const ly = fx === tx ? Math.min(top + h - 12, ...close) : fy - 10
+          if (fx === tx) {
+            labels.push([from, from + size, ly])
+          }
+          write(label, fx + (past ? -7 : 7), ly, past ? 'right' : 'left', small, theme.muted)
+        }
       }
       for (const {x: xs, y: ys, color, series, dash, width, casing, turns: [turn, all] = [0, 1]} of curves) {
         const trace = () => {
@@ -361,7 +415,7 @@ export class Chart {
     const rows = new Map()
     let spot = 0
     chart.curves.forEach(({panel, x, y, label, color, series, casing, row}) => {
-      const i = nearest(x, v)
+      const i = nearest(x, chart.x.log ? 10 ** v : v)
       spot = x[i]
       if (!rows.has(row)) {
         rows.set(row, {label, color: this.paint(color, series), edge: this.edge(casing && color), values: panels.map(() => '')})
@@ -372,7 +426,7 @@ export class Chart {
     })
     return {
       readout: {
-        title: chart.x.turn ? angle(spot, chart.x.turn) : `${tidy(spot)}${chart.x.unit}`,
+        title: chart.x.turn ? angle(spot, chart.x.turn) : `${tidy(chart.x.log ? Number(spot.toPrecision(4)) : spot)}${chart.x.unit}`,
         names: panels.length > 1 ? panels.map(p => p.name) : [],
         rows: [...rows.values()]
       },

@@ -13,6 +13,7 @@ import {
   hex,
   inGamut,
   isRGB,
+  luminance,
   make,
   values,
   write
@@ -23,6 +24,8 @@ import {TAU, clamp, finite, lerp, memo, range, sum} from './util.js'
 
 // Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 const EPS = 1e-7
+// Luminance of the white that everything is relative to, in cd/m²
+export const SDR = 203
 // Number of steps from top to bottom of a surface that has everything that is just as different from a color
 export const STEPS = {draft: 16, normal: 28, fine: 48}
 // Its cells outward. Colors hardly change on the way, so a few are enough to fill in a cut.
@@ -201,19 +204,27 @@ function seed(gamut, h, r, l) {
   return make(gamut, isRGB(SPACES[gamut]) ? rgb : rgb.map((v, i) => lerp(channels[i].low, channels[i].high, v)))
 }
 
+// Get how many times more light there has to be in a gamut for its white to have a luminance. Some have a white that is
+// far brighter than that of SDR already, which has to be brought down.
+const boost = memo((gamut, peak) => peak / SDR / luminance(seed(gamut, 0, 0, 1)))
+
 export function sample(options, start, stop) {
   // Sample a gamut's lattice for a range of hues, returning the positions and the colors
   //
   // Points that are not wanted, or that a color space cannot resolve, are NaN.
 
   const [hues, radii, lights] = DETAIL[options.detail]
-  const {space, gamut, full, within} = options
+  const {space, gamut, full, within, peak} = options
+  const more = peak ? boost(gamut, peak) : 1
   const {shell} = LAYOUTS[space]
   const nothing = Array(6).fill(NaN)
 
   const resolve = (h, r, l) => {
     try {
       let color = seed(gamut, h / hues, shell ? Math.max(r / radii, 1e-4) : r / radii, l / lights)
+      if (more !== 1) {
+        color = make('xyz-d65', values(color, 'xyz-d65').map(v => v * more))
+      }
       if (within && !inGamut(color, within, {epsilon: 0})) {
         color = fit(color, within, options.fit, options['fit-options'])
       }

@@ -801,7 +801,10 @@ export class Renderer {
       // Move down until it is clear of other names. What counts as clear is less than how far it moves, as rounding could
       // otherwise leave it just short of clear, forever.
       const {width} = pen.measureText(text)
-      const x = on ? spot - width / 2 - 5 : spot
+      // To the left of it if there is no room to the right
+      const across = size + 10 + width
+      const past = !on && spot + across - size / 2 > this.view.width - 4 && spot + size / 2 > across
+      const x = on ? spot - width / 2 - 5 : past ? spot - across : spot
       const blocks = ([left, right, line]) => left < x + width && x < right && Math.abs(line - y) < 15
       let y = middle
       for (let other = taken.find(blocks); other; other = taken.find(blocks)) {

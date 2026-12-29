@@ -10,6 +10,7 @@ import {
   deltaE,
   fit,
   inGamut,
+  luminance,
   make,
   steps,
   values
@@ -20,6 +21,7 @@ import * as contours from './contours.js'
 import {Path, ease} from './curves.js'
 import {CHOICES, LAYERS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
 import {
+  SDR,
   Surface,
   alike,
   describe,
@@ -44,26 +46,43 @@ import {brief, mixed, pairwise, range} from './util.js'
 
 // ---- Plotting layers ----
 
+// Get the CIE lightness of a luminance
+const dim = y => values(make('xyz-d65', [0, y, 0]), 'lab-d65')[0]
+
 function plotGamut(layer, scene) {
   // Solids are sampled separately, all that is needed is their color, if they were given one
   const tint = shade(layer, 'color', scene)
+  const {gamut, style, opacity, peak} = layer
+  if (peak !== null && peak <= 0) {
+    throw new SceneError(`'peak' should be more than 0, not ${peak}`)
+  }
   if (scene.view !== 'cie') {
     return {tint}
   }
-  const {gamut, style, opacity} = layer
-  const levels = layer.lightness.map(l => [l, ` L*=${l}`])
-  for (const y of layer.luminance) {
-    if (!(y > 0 && y < 1)) {
-      throw new SceneError(`Luminance should be between 0 and 1, not ${y}`)
+  // Outlines are relative to the brightest white
+  const most = peak === null ? 1 : peak / SDR
+  const levels = layer.lightness.map(l => {
+    if (most === 1) {
+      return [l, ` L*=${l}`]
     }
-    levels.push([values(make('xyz-d65', [0, y, 0]), 'lab-d65')[0], ` Y=${y}`])
+    const y = luminance(make('lab-d65', [l, 0, 0]))
+    if (!(y > 0 && y < most)) {
+      throw new SceneError(`Lightness should be between 0 and ${brief(dim(most), 4)}, not ${l}`)
+    }
+    return [dim(y / most), ` L*=${l}`]
+  })
+  for (const y of layer.luminance) {
+    if (!(y > 0 && y < most)) {
+      throw new SceneError(`Luminance should be between 0 and ${brief(most, 4)}, not ${y}`)
+    }
+    levels.push([dim(y / most), ` Y=${y}`])
   }
   const {chromaticity: chart, white} = scene.diagram
   return {
     tint,
     regions: (levels.length ? levels : [[null, '']]).map(([lightness, label]) => ({
       ...region(gamut, lightness, chart, white, scene.display),
-      label: gamut + label,
+      label: gamut + (peak === null ? '' : ` ${peak} cd/m²`) + label,
       color: tint,
       style,
       opacity
@@ -303,6 +322,7 @@ Object.assign(LAYERS, {
     opacity: ['unit', 1],
     color: ['shade', ''],
     within: ['choice', '', 'limits'],
+    peak: ['number?', null],
     lightness: ['numbers', []],
     luminance: ['numbers', []]
   }, {

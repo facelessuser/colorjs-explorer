@@ -63,6 +63,7 @@ function model(scene, index, inside) {
     scene.space,
     layer.gamut,
     layer.within,
+    layer.peak,
     scene.display,
     scene.fit,
     JSON.stringify(scene['fit-options']),
@@ -670,7 +671,8 @@ const hints = {
   y: 'all of it',
   easing: 'linear',
   lightness: 'any',
-  luminance: 'any'
+  luminance: 'any',
+  peak: 'its own white'
 }
 
 // There is only room for so many digits next to a slider

@@ -451,9 +451,9 @@ export class Server {
       const count = options.grid[0] * options.surfaces.length
       return count ? this.models.get('sampleSurfaces', options, count) : Buffer.alloc(0)
     }
-    const {gamut, within} = layer
+    const {gamut, within, peak = null} = layer
     const looks = Object.fromEntries([...geometry.SHOWN, 'detail'].map(k => [k, scene[k]]))
-    return this.models.get('sample', {...looks, gamut, within, full: Boolean(full)}, DETAIL[scene.detail][0])
+    return this.models.get('sample', {...looks, gamut, within, peak, full: Boolean(full)}, DETAIL[scene.detail][0])
   }
 
   probe({light, white, display, space, point}) {

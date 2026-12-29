@@ -206,3 +206,21 @@ test('contrasts that make no sense are refused', () => {
     assert(failed(...layers)?.includes(text), text)
   }
 })
+
+test('a brighter gamut has more colors that are just as bright', () => {
+  const outline = layer =>
+    plot(normalize({view: 'cie', layers: [{type: 'gamut', gamut: 'rec2020', ...layer}]})).plots[0]
+  const shape = layer => ({...outline(layer).regions[0], label: ''})
+  const rounded = value => JSON.stringify(value, (_, v) => typeof v === 'number' ? Number(v.toFixed(5)) : v)
+  // Four times the light at four times the peak is the same
+  assert.equal(rounded(shape({peak: 812, luminance: [0.8]})), rounded(shape({luminance: [0.2]})))
+  const [, bright] = values(read('color(--lab-d65 120 0 0)'), 'xyz-d65')
+  assert.equal(rounded(shape({peak: 812, lightness: [120]})), rounded(shape({luminance: [bright / 4]})))
+  // Without either, it is only about chromaticity
+  assert.deepEqual(shape({peak: 1000}), shape({}))
+  assert.equal(outline({peak: 1000}).regions[0].label, 'rec2020 1000 cd/m²')
+  // There is nothing past the peak, and nothing that has none
+  assert(outline({peak: 812, luminance: [4]}).error.includes('between 0 and 4,'))
+  assert(outline({peak: 812, lightness: [180]}).error.includes('Lightness should be between 0 and'))
+  assert(outline({peak: 0}).error.includes('more than 0'))
+})

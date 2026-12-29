@@ -78,8 +78,11 @@ test('what is sampled in parts is the same as what is not', async () => {
   const solid = normalize({detail: 'draft', layers: [{type: 'gamut'}]})
   const {space, display, fit} = solid
   const options = {space, display, fit, 'fit-options': {}, 'detail': 'draft', 'gamut': 'srgb', 'within': '', 'full': false}
-  const {body} = await send('/model', {scene: solid, layer: 0, full: false})
-  assert(body.equals(bytes(geometry.sample(options, 0, DETAIL.draft[0]))))
+  for (const peak of [null, 1000]) {
+    const scene = {...solid, layers: [{...solid.layers[0], peak}]}
+    const {body} = await send('/model', {scene, layer: 0, full: false})
+    assert(body.equals(bytes(geometry.sample({...options, peak}, 0, DETAIL.draft[0]))))
+  }
 
   const surfaces = normalize({layers: [{type: 'delta-e', colors: ['red', 'blue'], resolution: 8}]})
   const around = geometry.surfaces(surfaces.layers[0], surfaces)

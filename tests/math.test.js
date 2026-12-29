@@ -6,7 +6,8 @@ import * as diagrams from '../src/chromaticity.js'
 import {METHODS, SPACES, chromaticity, convert, findSpace, fit, inGamut, make, read, values, write} from '../src/color.js'
 import * as contours from '../src/contours.js'
 import {Path, ease} from '../src/curves.js'
-import {place, probe, unplace} from '../src/geometry.js'
+import {place, probe, sample, unplace} from '../src/geometry.js'
+import {CHOICES} from '../src/fields.js'
 import {close} from './util.js'
 
 test('positions can be turned back into colors in every space', () => {
@@ -101,4 +102,21 @@ test('contours can be clipped', () => {
   // A closed one that starts in the middle of what is kept stays in one piece
   const square = [[1, 0], [1, 1], [-1, 1], [-1, -1], [1, -1], [1, 0]]
   assert.equal(contours.clip(square, x => x > 0).length, 1)
+})
+
+const SOLID = {space: 'xyz-d65', display: 'srgb', fit: 'raytrace', detail: 'draft', gamut: 'srgb', within: '', full: false}
+const lights = (options, stop = 1) => sample({...SOLID, ...options}, 0, stop)[0]
+
+test('a peak is the luminance of the white of any gamut', () => {
+  for (const gamut of CHOICES.gamuts) {
+    const found = lights({gamut, peak: 1000}).filter((v, i) => i % 3 === 1 && Number.isFinite(v))
+    close([Math.max(...found) / (1000 / 203)], [1], 1e-4, gamut)
+  }
+  // It is the same light, only more of it
+  const [bright, plain] = [812, null].map(peak => lights({gamut: 'rec2020', peak}, 6))
+  assert(plain.some(v => v > 0.5))
+  plain.forEach((v, i) => assert(Number.isNaN(v) || Math.abs(bright[i] - v * 4) < 1e-5))
+  // What is brighter can be brought back
+  const back = lights({space: 'srgb', peak: 1000, within: 'srgb'}).filter(Number.isFinite)
+  assert(Math.max(...back) < 1.0001)
 })
