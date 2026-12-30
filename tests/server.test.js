@@ -7,9 +7,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after, before, test} from 'node:test'
 import {change, outputs} from '../src/commands.js'
-import {DETAIL, SceneError} from '../src/fields.js'
+import {DETAIL, LAYERS, SceneError} from '../src/fields.js'
 import * as geometry from '../src/geometry.js'
-import {normalize} from '../src/scene.js'
+import {info, normalize} from '../src/scene.js'
 import {Jobs, Server, find} from '../src/server.js'
 import {close} from './util.js'
 
@@ -72,6 +72,13 @@ test('plot, and complete', async () => {
   assert((await ask('/plot', {space: 'nope'}, 400)).error.includes('nope'))
   assert.deepEqual(await ask('/complete', {layers: [{type: 'gamut'}]}), normalize({layers: [{type: 'gamut'}]}))
   await ask('/job', {}, 404)
+  for (const [view, layers] of Object.entries(info().starters)) {
+    // There is something to see in every view
+    const scene = await ask('/complete', {view, layers})
+    assert.deepEqual(scene.layers, layers)
+    assert(layers.every(layer => LAYERS[layer.type].views.includes(view)), view)
+    assert(!(await ask('/plot', scene)).plots.some(p => p.error), view)
+  }
 })
 
 test('what is sampled in parts is the same as what is not', async () => {

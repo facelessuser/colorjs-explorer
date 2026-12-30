@@ -15,11 +15,12 @@ async function leave(dialog, form) {
   dialog.close()
 }
 
-export async function askName({title, name, about, action, first = null}, use) {
+export async function askName({title, name, about, action, first = null, option = null}, use) {
   // Get what `use` makes of the name, or nothing if there is none after all. It gets the name, and what was agreed to. If
   // there is something to agree to first, it has a `problem`, the `action` that agrees, and what to have `agreed` to then.
   // Anything that it fails with is shown, so that the name can be changed. `first` is a problem that is there already.
-  // Without a name at all, it is only about whether to do something.
+  // Without a name at all, it is only about whether to do something. An `option` has `text`, a `note`, and whether it is
+  // `checked`, and `use` also gets whether it is in the end.
 
   await fading
   const dialog = $('dialog')
@@ -43,6 +44,10 @@ export async function askName({title, name, about, action, first = null}, use) {
   $('dialog-about').textContent = about
   $('dialog-label').hidden = box.hidden = !named
   box.value = name ?? ''
+  $('dialog-option').hidden = !option
+  $('dialog-choice').textContent = option?.text || ''
+  $('dialog-note').textContent = option?.note || ''
+  $('dialog-check').checked = Boolean(option?.checked)
   tell(first || {})
 
   return new Promise(resolve => {
@@ -69,7 +74,7 @@ export async function askName({title, name, about, action, first = null}, use) {
       busy = true
       box.readOnly = true
       usable()
-      const found = await use(wanted, agreed).catch(error => ({problem: error.message}))
+      const found = await use(wanted, agreed, $('dialog-check').checked).catch(error => ({problem: error.message}))
       busy = box.readOnly = false
       if (found.problem) {
         tell(found)

@@ -345,6 +345,10 @@ export function info() {
     charts: CHARTS,
     spaceless: SPACELESS,
     starter: normalize(STARTER),
+    // Every chart starts with what it is about
+    starters: Object.fromEntries(Object.keys(TITLES).map(
+      view => [view, normalize(view in CHARTS ? {layers: [{type: CHARTS[view]}]} : STARTER).layers]
+    )),
     layers: each(layer => fields(layer.fields)),
     // What the window has to know about layers
     traits: each(({solid, fills, follows}) => ({solid, fills, follows}))

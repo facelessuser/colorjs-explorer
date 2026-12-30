@@ -233,6 +233,7 @@ const ROOM = 900
 const UPSCALE = 'explorer-upscale'
 const FOLDED = 'explorer-folded'
 const SECTIONS = 'explorer-sections'
+const UNUSED = 'explorer-unused'
 const TOOL = 'explorer-tool'
 const TOOL_3D = 'explorer-tool-3d'
 const LOCKED = 'explorer-locked'
@@ -987,8 +988,14 @@ function report(i) {
   return parts
 }
 
+// Which layers can be shown in this view, or which ones can't
+const places = fits => [...state.layers.keys()].filter(i => suits(state.layers[i].type) === fits)
+
 function showReports() {
-  document.querySelectorAll('#layers .results').forEach((e, i) => e.replaceChildren(...report(i)))
+  const [shown, away] = [true, false].map(places)
+  document.querySelectorAll('#layers .results').forEach((e, at) => e.replaceChildren(...report(shown[at])))
+  // All that there is to say about these is why they aren't shown
+  document.querySelectorAll('#away-list li').forEach((e, at) => { e.title = results[away[at]]?.report?.[0]?.text || '' })
 }
 
 function suits(name) {
@@ -1055,25 +1062,28 @@ function summarize(layer) {
 }
 
 function reorder(from, to) {
+  // This is only about layers that are shown. All others stay where they are.
+  const all = places(true)
   for (const list of [state.layers, results]) {
-    list.splice(to, 0, ...list.splice(from, 1))
+    const sorted = all.map(i => list[i])
+    sorted.splice(to, 0, ...sorted.splice(from, 1))
+    all.forEach((i, at) => { list[i] = sorted[at] })
   }
   buildLayers()
   document.querySelectorAll('#layers .handle')[to].focus()
   refresh()
 }
 
-function grip(box, i) {
-  // What a layer is dragged by
+function grip(box, type, i, count) {
+  // What a layer is dragged by, `i` being its place among those that are shown
 
   const list = $('layers')
-  const {type} = state.layers[i]
   const handle = element('button', {
     type: 'button',
     className: 'handle',
     textContent: '\u283F',
     title: 'Drag to change the order, or use the up and down arrow keys',
-    ariaLabel: `Move ${type}, ${i + 1} of ${state.layers.length}`
+    ariaLabel: `Move ${type}, ${i + 1} of ${count}`
   })
   const middle = e => {
     const {top, height} = e.getBoundingClientRect()
@@ -1146,7 +1156,7 @@ function grip(box, i) {
       cancel()
     } else if (to !== i) {
       e.preventDefault()
-      if (from === null && to >= 0 && to < state.layers.length) {
+      if (from === null && to >= 0 && to < count) {
         reorder(i, to)
       }
     }
@@ -1177,19 +1187,66 @@ function iconButton(name, type, action) {
 }
 
 function goTo(i) {
-  // Go to a layer, or to where one can be added if there are none
+  // Go to a layer that is shown, or to where one can be added if there are none
   const toggles = document.querySelectorAll('#layers .toggle')
   const next = toggles[Math.min(i, toggles.length - 1)] || $('add')
   next.focus()
 }
 
+function drop(unwanted) {
+  // Remove layers
+  state.layers = state.layers.filter((_, i) => !unwanted.includes(i))
+  results = results.filter((_, i) => !unwanted.includes(i))
+  buildLayers()
+}
+
+// Whether to list the layers that can't be shown
+let listed = false
+
+function buildAway() {
+  // Layers that can't be shown in this view are out of the way, but still there for when going back to another one
+  const all = places(false)
+  $('away').hidden = !all.length
+  $('away-toggle').textContent = `${all.length} ${all.length === 1 ? 'layer' : 'layers'} not shown in this view`
+  $('away-toggle').ariaExpanded = String(listed)
+  $('away-list').hidden = !listed
+  $('away-list').replaceChildren(...all.map((i, at) => {
+    const layer = state.layers[i]
+    const about = summarize(layer)
+    const remove = iconButton('remove', layer.type, () => {
+      drop([i])
+      const next = $('away-list').querySelectorAll('button')
+      ;(next[Math.min(at, next.length - 1)] || $('add')).focus()
+      refresh()
+    })
+    return element(
+      'li', {},
+      element('div', {}, element('strong', {textContent: layer.type}), about && ` · ${about}`),
+      remove
+    )
+  }))
+  showReports()
+}
+
+function restart() {
+  // Nobody asked for the layers of a new scene, so as long as they are what it started with, they go with the view
+  const same = layers => JSON.stringify(layers) === JSON.stringify(state.layers)
+  const next = info.starters[state.view]
+  if (!current && !same(next) && Object.values(info.starters).some(same)) {
+    state.layers = structuredClone(next)
+    results = []
+  }
+}
+
 function buildLayers() {
   sliders = []
+  const all = places(true)
   $('add').replaceChildren(
     new Option('Choose…', ''), ...Object.keys(info.layers).filter(suits)
       .map(n => new Option(n, n))
   )
-  $('layers').replaceChildren(...state.layers.map((layer, i) => {
+  $('layers').replaceChildren(...all.map((i, at) => {
+    const layer = state.layers[i]
     const visible = element('input', {type: 'checkbox', checked: layer.visible, ariaLabel: `Show ${layer.type}`})
     visible.onchange = () => {
       layer.visible = visible.checked
@@ -1199,14 +1256,12 @@ function buildLayers() {
       state.layers.splice(i + 1, 0, structuredClone(layer))
       results.splice(i + 1, 0, results[i])
       buildLayers()
-      goTo(i + 1)
+      goTo(at + 1)
       refresh()
     })
     const remove = iconButton('remove', layer.type, () => {
-      state.layers.splice(i, 1)
-      results.splice(i, 1)
-      buildLayers()
-      goTo(i)
+      drop([i])
+      goTo(at)
       refresh()
     })
     const summary = element('span')
@@ -1239,9 +1294,9 @@ function buildLayers() {
       if (name === 'style') {
         // Only wires can go without a face, which comes after the style, so what is in use stays where it is
         const inputs = () => [...$('layers').querySelectorAll('input, select')]
-        const at = inputs().indexOf(document.activeElement)
+        const used = inputs().indexOf(document.activeElement)
         buildLayers()
-        inputs()[at]?.focus()
+        inputs()[used]?.focus()
       }
       refresh({animate: !dragging, dragging})
     })
@@ -1249,12 +1304,13 @@ function buildLayers() {
       changed = tie(layer, names, made)
     }
     box.append(
-      element('header', {}, grip(box, i), visible, toggle, duplicate, remove),
+      element('header', {}, grip(box, layer.type, at, all.length), visible, toggle, duplicate, remove),
       element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )
     return box
   }))
+  buildAway()
 }
 
 function cutRange(channel = state.cut.channel) {
@@ -1537,6 +1593,7 @@ function build() {
         }
         uncut = false
       }
+      restart()
       fillSlices(state)
       build()
       $('basics').querySelector('select')
@@ -2271,12 +2328,17 @@ function within() {
 // Where names of files start from
 const startsFrom = () => current && !within() ? current.slice(0, -baseName(current).length - 1) : info.folder
 
-async function store(name, agreed) {
-  // Save the scene, or tell what has to be agreed to first
+// Layers that can't be shown in this view, and that nobody hid on purpose
+const unused = () => places(false).filter(i => state.layers[i].visible)
+
+async function store(name, agreed, lean = false) {
+  // Save the scene, or tell what has to be agreed to first. If `lean`, that is without layers that are of no use.
 
   // What was just picked may not be there yet
   await picker.work
   const scene = structuredClone(state)
+  const unwanted = lean ? unused() : []
+  scene.layers = scene.layers.filter((_, i) => !unwanted.includes(i))
   const allowed = {overwrite: false, create: false, ...agreed}
   const saved = await ask('/save', {scene, name, current, ...allowed})
   if (saved.exists) {
@@ -2296,18 +2358,41 @@ async function store(name, agreed) {
   begin(scene)
   showTools()
   belongs(saved.path, saved.files)
-  remember()
+  if (unwanted.length) {
+    // This can be undone, but not together with something else
+    settle()
+    drop(unwanted)
+    await refresh({animate: false})
+  } else {
+    remember()
+  }
   return {done: `Saved ${saved.file}`}
 }
 
 function saveAs(first = null) {
+  const {length} = unused()
+  // If there is nothing else, then this may just be a look at another view, so losing all of it has to be asked for
+  const others = places(true).length > 0
+  const option = length ? {
+    text: `Leave out ${length} ${length === 1 ? 'layer' : 'layers'} not shown in this view`,
+    note: others ? 'Undo brings them back in the window.' : 'No layer is shown in this view, so there would be nothing to see.',
+    checked: others && kept(UNUSED) !== 'keep'
+  } : null
   return askName({
     title: 'Save scene as',
     name: current ? within() || baseName(current) : `${fileName()}.json`,
     about: `Saved in ${startsFrom()}. The name can include a folder.`,
     action: 'Save',
-    first
-  }, store)
+    first,
+    option
+  }, async (name, agreed, checked) => {
+    const found = await store(name, agreed, checked)
+    if (option && others && found.done) {
+      // Don't ask someone who wants to keep them to say so every time
+      keep(UNUSED, checked ? '' : 'keep')
+    }
+    return found
+  })
 }
 
 async function save() {
@@ -2489,6 +2574,15 @@ function setup() {
     keep(UPSCALE, e.target.value)
     overlook()
     redraw()
+  }
+  $('away-toggle').onclick = () => {
+    listed = !listed
+    buildAway()
+  }
+  $('away-remove').onclick = () => {
+    drop(places(false))
+    $('add').focus()
+    refresh()
   }
   setupTools()
   sections()

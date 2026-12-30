@@ -69,6 +69,15 @@
     <details data-name="layers" open>
       <summary>Layers</summary>
       <div id="layers"></div>
+      <div id="away" hidden>
+        <header>
+          <button type="button" id="away-toggle" class="toggle" aria-controls="away-list" aria-expanded="false"></button>
+          <button type="button" id="away-remove" class="icon" title="Remove all of them" aria-label="Remove all layers not shown in this view">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4"/></svg>
+          </button>
+        </header>
+        <ul id="away-list" hidden></ul>
+      </div>
       <label for="add">Add a layer</label>
       <select id="add"></select>
     </details>
@@ -112,6 +121,11 @@
       <label for="dialog-name" id="dialog-label">Name</label>
       <input type="text" id="dialog-name" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p id="dialog-about"></p>
+      <label id="dialog-option" hidden>
+        <input type="checkbox" id="dialog-check" aria-labelledby="dialog-choice" aria-describedby="dialog-note">
+        <span id="dialog-choice"></span>
+        <span id="dialog-note"></span>
+      </label>
       <p id="dialog-problem" role="alert"></p>
       <div id="dialog-buttons">
         <button type="button" id="dialog-cancel">Cancel</button>

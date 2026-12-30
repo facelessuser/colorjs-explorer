@@ -1091,6 +1091,56 @@ const TESTS = {
     same(state().layers.map(l => l.type), ['gamut', 'colors'], 'layers')
   },
 
+  async 'layers that are not shown'() {
+    const types = () => state().layers.map(l => l.type)
+    const shown = () => [...document.querySelectorAll('#layers .toggle strong')].map(e => e.textContent)
+    const listed = () => [...document.querySelectorAll('#away-list strong')].map(e => e.textContent)
+    const layers = ['gamut', 'interpolate', 'colors', 'interpolate', 'gamut-map'].map(type => ({type}))
+    layers[1].colors = ['red', 'blue']
+    layers[3].colors = ['lime', 'white']
+    await show({view: 'channels', layers})
+    same(shown(), ['interpolate', 'interpolate'], 'layers')
+    same($('away-toggle').textContent, '3 layers not shown in this view', 'summary')
+    check(!$('away-list').checkVisibility(), 'They should be out of the way')
+    $('away-toggle').click()
+    same([$('away-list').checkVisibility(), $('away-toggle').ariaExpanded], [true, 'true'], 'list')
+    same(listed(), ['gamut', 'colors', 'gamut-map'], 'layers that are not shown')
+    check(document.querySelector('#away-list li').title.startsWith('Not shown'), 'It should tell why')
+
+    // Everything that is done to those that are shown leaves the others where they are
+    const key = document.querySelectorAll('#layers .handle')[0]
+    key.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', cancelable: true}))
+    await settle()
+    same(types(), layers.map(l => l.type), 'types after moving one')
+    same([1, 3].map(i => state().layers[i].colors[0]), ['lime', 'red'], 'order')
+    document.querySelectorAll('#layers .duplicate')[1].click()
+    await settle()
+    same(types(), ['gamut', 'interpolate', 'colors', 'interpolate', 'interpolate', 'gamut-map'], 'types with a duplicate')
+    check(document.activeElement === document.querySelectorAll('#layers .toggle')[2], 'It should go to the duplicate')
+    document.querySelectorAll('#layers .remove')[0].click()
+    await settle()
+    same(types(), ['gamut', 'colors', 'interpolate', 'interpolate', 'gamut-map'], 'types after removing one')
+
+    // One of them, or all
+    document.querySelectorAll('#away-list .remove')[1].click()
+    await settle()
+    same(types(), ['gamut', 'interpolate', 'interpolate', 'gamut-map'], 'types without the colors')
+    $('away-remove').click()
+    await settle()
+    same(types(), ['interpolate', 'interpolate'], 'types that are left')
+    check($('away').hidden, 'There should be nothing to tell')
+    $('undo').click()
+    await settle()
+    same(types(), ['gamut', 'interpolate', 'interpolate', 'gamut-map'], 'types after undoing it')
+
+    // They are back where they can be shown
+    set(control('View'), '2d')
+    await until(() => drawn().scene.view === '2d', '2D is shown')
+    await settle()
+    same([shown(), $('away').hidden], [types(), true], 'layers in 2D')
+    $('away-toggle').click()
+  },
+
   async 'duplicate layers'() {
     const layers = [{type: 'gamut'}, {type: 'colors', colors: ['red', 'blue'], labels: true}]
     await show({space: 'oklab', layers})
@@ -1559,6 +1609,133 @@ const TESTS = {
     $('dialog-cancel').click()
     await until(() => $('open').selectedOptions[0].text === 'second', 'it is still the same')
     await settle()
+  },
+
+  async 'layers of a new scene go with the view'() {
+    careless = true
+    const types = () => state().layers.map(l => l.type)
+    const go = async view => {
+      set(control('View'), view)
+      await until(() => drawn().scene.view === view, `${view} is shown`)
+      await settle()
+    }
+    await show({})
+    set($('open'), '')
+    await until(() => $('open').value === '' && !state().title, 'there is a new scene')
+    await settle()
+    const start = state().layers
+    same(types(), ['gamut', 'gamut'], 'layers of a new scene')
+    for (const [view, type] of [['mapping', 'gamut-sweep'], ['contrast', 'contrast'], ['channels', 'interpolate']]) {
+      await go(view)
+      same(types(), [type], `layers of ${view}`)
+      check($('away').hidden, 'There should be nothing that is not shown')
+      check(drawn().scene.layers.length === 1 && !errors().length, `There should be something in ${view}`)
+    }
+    // It is a part of changing the view
+    $('undo').click()
+    await settle()
+    same([state().view, types()], ['contrast', ['contrast']], 'what it was before')
+    await go('cie')
+    same(state().layers, start, 'layers after coming back')
+
+    // Once something is changed, it is up to whoever did
+    set(control('Gamut', 'layers'), 'a98rgb')
+    await settle()
+    await go('mapping')
+    same(types(), ['gamut', 'gamut'], 'layers that were changed')
+    check(!$('away').hidden, 'It should tell that they are not shown')
+    // Having none is a change as well
+    $('away-remove').click()
+    await settle()
+    await go('contrast')
+    same(types(), [], 'layers after removing all of them')
+
+    // This is only about scenes that have no file
+    await show({layers: start})
+    await saveOver('starter')
+    await go('contrast')
+    same(types(), ['gamut', 'gamut'], 'layers of a file')
+  },
+
+  async 'leave out layers when saving'() {
+    careless = true
+    const types = () => state().layers.map(l => l.type)
+    const option = () => !$('dialog-option').hidden
+    const ask = async (id = 'save-as') => {
+      await until(() => !$('dialog').open, 'nothing else is asked')
+      $(id).click()
+      await until(asking, 'it asks for a name')
+    }
+    const finish = async name => {
+      fill(name)
+      agree()
+      await until(() => $('dialog-problem').textContent || !asking(), 'it is saved, or already there')
+      if (asking()) {
+        agree()
+      }
+      await until(() => !$('dialog').open, 'it is gone')
+      await until(() => !$('status').textContent, 'it stops saying so')
+      await settle()
+    }
+    const layers = [{type: 'gamut'}, {type: 'interpolate'}, {type: 'colors', visible: false}, {type: 'gamut-map'}]
+    const all = layers.map(l => l.type)
+
+    // Only if there is something to leave out
+    await show({layers})
+    await ask()
+    check(!option(), 'All of them are shown')
+    $('dialog-cancel').click()
+    // If that is everything, it has to be asked for, which doesn't say anything about other scenes
+    await show({view: 'contrast', layers})
+    await ask()
+    check(option() && !$('dialog-check').checked, 'It should not empty a scene by accident')
+    same($('dialog-choice').textContent, 'Leave out 3 layers not shown in this view', 'option for everything')
+    check($('dialog-note').textContent.startsWith('No layer is shown'), 'It should tell what that means')
+    await finish('full')
+    same(types(), all, 'layers that nobody wanted to lose')
+    await ask()
+    $('dialog-check').click()
+    await finish('empty')
+    same(types(), ['colors'], 'layers that are left, as they are hidden')
+    $('undo').click()
+    await settle()
+    same(types(), all, 'layers that are back')
+
+    await show({view: 'channels', layers})
+    await ask()
+    check(option() && $('dialog-check').checked, 'It should offer to leave them out')
+    same($('dialog-choice').textContent, 'Leave out 2 layers not shown in this view', 'option')
+    await finish('lean')
+    // What was hidden on purpose stays
+    same(types(), ['interpolate', 'colors'], 'layers that are left')
+    same($('open').selectedOptions[0].text, 'lean', 'there is nothing to save')
+    same(drawn().scene.layers.length, 2, 'layers that are drawn')
+    $('undo').click()
+    await settle()
+    same([types(), $('open').selectedOptions[0].text], [all, '● lean'], 'layers after undoing it')
+
+    // Saving it again doesn't ask, and keeps everything
+    $('save-scene').click()
+    await until(() => $('open').selectedOptions[0].text === 'lean', 'it is saved')
+    check(!$('dialog').open, 'It should not ask')
+    await until(() => !$('status').textContent, 'it stops saying so')
+    same(types(), all, 'layers after saving again')
+
+    // It remembers what someone wants
+    await ask()
+    $('dialog-check').click()
+    await finish('full')
+    same(types(), all, 'layers that were kept')
+    await ask()
+    check(option() && !$('dialog-check').checked, 'It should still be off')
+    $('dialog-check').click()
+    await finish('full')
+    same(types(), ['interpolate', 'colors'], 'layers without those')
+    await show({view: 'channels', layers})
+    await ask()
+    check($('dialog-check').checked, 'It should be on again')
+    $('dialog-cancel').click()
+    await until(() => !$('dialog').open, 'it is gone')
   },
 
   async 'undo and redo'() {

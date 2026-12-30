@@ -168,7 +168,8 @@ test('files that were saved', {skip}, async () => {
   for (const name of (await readdir(folder)).filter(n => n.endsWith('.json'))) {
     saved[name] = JSON.parse(await readFile(join(folder, name), 'utf-8'))
   }
-  assert.deepEqual(Object.keys(saved).sort(), ['first.json', 'flat.json', 'keys.json', 'second.json', 'taken.json'])
+  const expected = ['empty', 'first', 'flat', 'full', 'keys', 'lean', 'second', 'starter', 'taken']
+  assert.deepEqual(Object.keys(saved).sort(), expected.map(name => `${name}.json`))
   assert.deepEqual([saved['first.json'].space, saved['second.json'].space], ['oklab', 'srgb'])
   await readFile(join(folder, 'gamut', 'deep.json'))
   // It was not replaced, as nobody agreed to that
