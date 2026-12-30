@@ -24,6 +24,9 @@ import {TAU, clamp, finite, lerp, memo, range, sum} from './util.js'
 
 // Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 const EPS = 1e-7
+// Spaces with a cube root make a lot out of very little light, so to get to their black, it has to be far closer to it.
+// Even closer, and Color.js takes some colors of sRGB for gray, but not others, which leaves notches.
+const DARK = 1e-10
 // Luminance of the white that everything is relative to, in cd/m²
 export const SDR = 203
 // Number of steps from top to bottom of a surface that has everything that is just as different from a color
@@ -193,7 +196,7 @@ export function probe(space, position) {
 
 function seed(gamut, h, r, l) {
   // Get the color at a position in a gamut's lattice, all positions being from 0 to 1
-  const light = clamp(l, EPS, 1 - EPS)
+  const light = clamp(l, DARK, 1 - EPS)
   const channels = CHANNELS[gamut]
   if (SPACES[gamut].isPolar) {
     // Those that are a gamut of their own all have the hue first, and what is colorful second

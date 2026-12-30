@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url'
 import {after, test} from 'node:test'
 import {reaches, tame} from '../src/charts.js'
 import {CONTRASTS, contrast, read, values} from '../src/color.js'
-import {CHOICES, LAYERS, SCENE, SPACELESS, SceneError} from '../src/fields.js'
-import {lattice, reach, sampleMapped} from '../src/geometry.js'
+import {CHOICES, DETAIL, LAYERS, SCENE, SPACELESS, SceneError} from '../src/fields.js'
+import {lattice, reach, sample, sampleMapped} from '../src/geometry.js'
 import {info, normalize, pick, plot, setDefaults, trim} from '../src/scene.js'
 import {find} from '../src/server.js'
 import {close, draw} from './util.js'
@@ -239,4 +239,21 @@ test('a brighter gamut has more colors that are just as bright', () => {
   assert(outline({peak: 812, luminance: [4]}).error.includes('between 0 and 4,'))
   assert(outline({peak: 812, lightness: [180]}).error.includes('Lightness should be between 0 and'))
   assert(outline({peak: 0}).error.includes('more than 0'))
+})
+
+test('solids go down to black, or the darkest slice, which is at 0.002, would be cut open', () => {
+  const [hues, , lights] = DETAIL.draft
+  const options = {space: 'oklch', display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'draft', full: false}
+  for (const gamut of ['srgb', 'srgb-linear', 'rec2020', 'prophoto']) {
+    const [positions] = sample({...options, gamut}, 0, hues)
+    const lowest = positions.filter((v, i) => i % (3 * (lights + 1)) === 2 && !Number.isNaN(v))
+    assert.ok(lowest.length && Math.max(...lowest) < 0.001, gamut)
+  }
+  // None of them may be taken for gray, as others next to them are not
+  const [positions] = sample({...options, detail: 'normal', gamut: 'srgb'}, 0, DETAIL.normal[0])
+  const [count, across, up] = DETAIL.normal
+  for (let h = 0; h < count; h++) {
+    const i = (h * (across + 1) + across) * (up + 1) * 3
+    assert.ok(Math.hypot(positions[i], positions[i + 1]) > 0, `hue ${h}`)
+  }
 })
