@@ -710,6 +710,26 @@ const TESTS = {
     same(state().plane.x, null, 'range after tapping twice')
   },
 
+  async 'choose an easing'() {
+    const own = 'cubic-bezier(0.42, 0.0, 0.58, 1)'
+    await show({view: 'channels', layers: [{type: 'interpolate', colors: ['red', 'blue'], easing: own}]})
+    const list = () => control('Easing').parentElement.querySelector('select')
+    same(control('Easing').value, own, 'easing')
+    // Whatever is there, everything can be chosen
+    same([...list().options].map(o => o.value).slice(0, 3), ['linear', 'ease', 'ease-in'], 'choices')
+    same(list().selectedIndex, -1, 'choice for something else')
+    set(list(), 'ease-in')
+    await settle()
+    same([control('Easing').value, state().layers[0].easing], ['ease-in', 'ease-in'], 'easing that was chosen')
+    set(control('Easing'), 'ease')
+    await settle()
+    same([list().value, state().layers[0].easing], ['ease', 'ease'], 'easing that was typed')
+    set(control('Easing'), own)
+    await settle()
+    same([list().selectedIndex, state().layers[0].easing], [-1, own], 'easing that is not a choice')
+    same(problems, [], 'problems')
+  },
+
   async 'move and zoom in a chart'() {
     await show({view: 'mapping', layers: [{type: 'gamut-sweep'}]})
     // Nothing happens while there is something new to draw

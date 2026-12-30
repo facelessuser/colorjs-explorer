@@ -779,6 +779,50 @@ body.widening {
   min-width: 0;
 }
 
+/* A text box with a list on its right, of which there is only an arrow */
+.suggest {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+
+.suggest input {
+  padding-right: 22px;
+}
+
+.suggest select {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 20px;
+  height: calc(100% - 2px);
+  min-height: 0;
+  padding: 0;
+  color: transparent;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  appearance: none;
+}
+
+.suggest option {
+  color: var(--text);
+  background: var(--field);
+}
+
+.suggest::after {
+  position: absolute;
+  top: 50%;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border: solid var(--text);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-75%) rotate(45deg);
+  content: "";
+  pointer-events: none;
+}
+
 .swatches {
   position: absolute;
   top: 6px;
