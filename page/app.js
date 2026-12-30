@@ -1,5 +1,6 @@
 // The window: controls that edit a scene, or, when asked to render, a page that nobody sees and that draws what it is given
 
+import {ask, begins, numbers} from '/backend.js'
 import {css} from '/common.js'
 import {askName, askSure} from '/dialog.js'
 import {enclose, outline} from '/marquee.js'
@@ -9,35 +10,12 @@ import {aim, angles, faced, swing} from '/spatial.js'
 
 const $ = id => document.getElementById(id)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
-const post = (path, body) => fetch(path, {
-  method: 'POST',
-  headers: {'X-Explorer': '1'},
-  body: body instanceof Blob ? body : JSON.stringify(body)
-})
-
-async function ask(path, body) {
-  const response = await post(path, body)
-  const data = await response.json()
-  if (!response.ok) {
-    throw new Error(data.error)
-  }
-  return data
-}
 
 let info = null
 let renderer = null
 let picker = null
 
 // ---- Getting what is needed to draw ----
-
-async function numbers(path, body) {
-  // Ask for something that is made of a lot of numbers
-  const response = await post(path, body)
-  if (!response.ok) {
-    throw new Error((await response.json()).error)
-  }
-  return new Float32Array(await response.arrayBuffer())
-}
 
 function recall(saved, most, key, get) {
   // Only get what isn't there yet, and keep the most recent
@@ -167,7 +145,7 @@ async function work() {
     try {
       renderer.update(await prepare(job.scene))
       const image = await renderer.image()
-      await post(`/image/${job.id}`, image)
+      await ask(`/image/${job.id}`, image)
     } catch (e) {
       const lost = renderer.gl.isContextLost()
       await ask('/failed', {id: job.id, error: e.message, lost})
@@ -2829,7 +2807,7 @@ function setup() {
 }
 
 async function start() {
-  info = await (await fetch('/info')).json()
+  info = await begins()
   $('version').textContent = `Color.js Explorer ${info.version} · Color.js ${info.library}`
   const working = new URLSearchParams(location.search).has('render')
   try {

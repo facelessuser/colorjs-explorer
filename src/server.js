@@ -6,10 +6,8 @@ import {createServer} from 'node:http'
 import {homedir, availableParallelism} from 'node:os'
 import {basename, dirname, extname, join, relative, resolve, sep} from 'node:path'
 import {Worker} from 'node:worker_threads'
-import {WHITE_POINTS, describe, encode} from './chromaticity.js'
-import {VERSION as LIBRARY} from './color.js'
-import {CHOICES, DETAIL, LAYERS, LAYOUTS, SPACELESS, SceneError} from './fields.js'
-import * as geometry from './geometry.js'
+import * as answers from './answers.js'
+import {SPACELESS, SceneError} from './fields.js'
 import * as scenes from './scene.js'
 
 export const {version: VERSION} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'))
@@ -29,6 +27,7 @@ const PAGE = Object.fromEntries([
   'dialog.js',
   'marquee.js',
   'common.js',
+  'backend.js',
   'logo.svg'
 ].map(name => [name === 'index.html' ? '/' : `/${name}`, name]))
 // Large enough for an image of any size that is likely to be asked for
@@ -302,14 +301,6 @@ async function receive(request) {
   return Buffer.concat(parts)
 }
 
-function layerOf(scene, index) {
-  const layer = scene.layers[index]
-  if (!layer) {
-    throw new SceneError(`There is no layer ${index}`)
-  }
-  return layer
-}
-
 export class Server {
   // `first` is the file of the scene to start with, and `jobs` are scenes to draw
 
@@ -377,7 +368,7 @@ export class Server {
       }
     } catch (e) {
       const known = e instanceof SceneError || e instanceof SyntaxError
-      respond({error: known ? e.message : `${e.name}: ${e.message}`}, undefined, known ? 400 : 500)
+      respond({error: answers.explain(e)}, undefined, known ? 400 : 500)
     }
   }
 
@@ -389,12 +380,11 @@ export class Server {
     if (path === '/info') {
       const {files} = this
       return {
-        ...scenes.info(),
+        ...answers.info(),
         files: await files.list(),
         first: files.first,
         folder: files.folder,
-        version: VERSION,
-        library: LIBRARY
+        version: VERSION
       }
     }
     return undefined
@@ -409,26 +399,6 @@ export class Server {
     }
     const data = JSON.parse(body.toString() || 'null')
     switch (path) {
-      case '/plot':
-        return scenes.plot(scenes.normalize(data))
-      case '/complete':
-        return scenes.normalize(data)
-      case '/model':
-        return this.model(data)
-      case '/mapped': {
-        const scene = scenes.normalize(data.scene)
-        if (data.quick) {
-          scene.detail = 'draft'
-        }
-        const options = geometry.lattice(layerOf(scene, data.layer), scene)
-        return this.models.get('sampleMapped', options, options.grid[1] + 1)
-      }
-      case '/probe':
-        return this.probe(data)
-      case '/preview':
-        return scenes.preview(data.colors, data.scene)
-      case '/pick':
-        return scenes.pick(data)
       case '/open':
         return files.open(data.name, data.current)
       case '/describe':
@@ -441,36 +411,7 @@ export class Server {
         jobs?.finish(data.id, {error: data.error, lost: data.lost})
         return jobs ? {} : undefined
       default:
-        return undefined
+        return answers.answer(path, data, (...work) => this.models.get(...work))
     }
-  }
-
-  async model({scene: given, layer: index, full}) {
-    const scene = scenes.normalize(given)
-    const layer = layerOf(scene, index)
-    const {surfaces} = LAYERS[layer.type]
-    if (surfaces) {
-      const options = surfaces(layer, scene)
-      const count = options.grid[0] * options.surfaces.length
-      return count ? this.models.get('sampleSurfaces', options, count) : Buffer.alloc(0)
-    }
-    const {gamut, within, peak = null} = layer
-    const looks = Object.fromEntries([...geometry.SHOWN, 'detail'].map(k => [k, scene[k]]))
-    return this.models.get('sample', {...looks, gamut, within, peak, full: Boolean(full)}, DETAIL[scene.detail][0])
-  }
-
-  probe({light, white, display, space, point}) {
-    // Describe what is under the pointer
-    if (!light) {
-      if (!Object.hasOwn(LAYOUTS, space)) {
-        throw new SceneError(`There is no color space '${space}'`)
-      }
-      return {text: geometry.probe(space, point)}
-    }
-    if (!Object.hasOwn(WHITE_POINTS, white) || !CHOICES.displays.includes(display)) {
-      throw new SceneError('There is no such white point or display')
-    }
-    const most = Math.max(...light)
-    return {text: describe(light, white, display), rgb: encode(light.map(v => Math.max(0, v / most)), display)}
   }
 }

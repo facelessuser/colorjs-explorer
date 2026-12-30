@@ -1,35 +1,12 @@
 // Everything that is used of Color.js, which is where all color math is done.
 //
-// It is the installed one, unless `EXPLORER_COLOR` is the folder of another, such as a checkout that is being worked
-// on.
-//
 // Colors are the plain objects of its procedural API, `{space, coords, alpha}`, as creating an instance of `Color` for
 // each of the hundreds of thousands of points of a solid takes too long. The functions behind both are the same.
 
-import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
-import {fileURLToPath, pathToFileURL} from 'node:url'
+import {Color, VERSION, adapt as adaptWhite, algorithms, library} from './library.js'
 import {clamp} from './util.js'
 
-export const NAME = process.env.EXPLORER_COLOR || ''
-const BASE = NAME ? pathToFileURL(`${resolve(NAME)}/`) : new URL('../', import.meta.resolve('colorjs.io/src/index.js'))
-
-async function load(path) {
-  try {
-    return await import(new URL(path, BASE))
-  } catch (e) {
-    throw new Error(`Could not use Color.js from ${fileURLToPath(BASE)}: ${e.message}`, {cause: e})
-  }
-}
-
-// The first one registers all color spaces and everything else that is optional
-const {default: Color} = await load('src/index.js')
-const library = await load('src/index-fn.js')
-const {default: adaptWhite} = await load('src/adapt.js')
-const algorithms = await load('src/contrast/index.js')
-
-export const SOURCE = fileURLToPath(BASE)
-export const VERSION = JSON.parse(readFileSync(new URL('package.json', BASE), 'utf-8')).version
+export {VERSION}
 export const {WHITES} = Color
 export const {deltaE, inGamut, range, steps} = library
 

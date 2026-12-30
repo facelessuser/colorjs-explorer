@@ -1,12 +1,7 @@
 // A thread that samples a part of something
 
 import {parentPort} from 'node:worker_threads'
-import * as geometry from './geometry.js'
-// Surfaces and such are only known once layers are
-import './layers.js'
-
-const {sample, sampleMapped, sampleSurfaces} = geometry
-const WORK = {sample, sampleMapped, sampleSurfaces}
+import {WORK} from './answers.js'
 
 parentPort.on('message', ({work, options, start, stop}) => {
   try {

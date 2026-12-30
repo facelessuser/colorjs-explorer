@@ -1,0 +1,9 @@
+/* There are no files without a server */
+#save-scene,
+#save-as,
+#steps .gap,
+#finder,
+#copy,
+#open option[value="?"] {
+  display: none;
+}

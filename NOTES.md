@@ -9,10 +9,12 @@ data, so replacing the server is all it takes. `src` is a port of the Python cod
 
 - `page` is the original. Only `app.js` (what belongs to features that were left out, and names) and the title in
   `index.html` differ, so changes to the original can be copied over.
-- `src/color.js` is the only file that uses Color.js directly.
-- The server is there to load any checkout of Color.js, to use all processors, and to read and write scenes. The math
-  does not need it, so a version that runs entirely in a browser is possible. Files, threads, and `--color` would need
-  another solution.
+- `src/color.js` is the only file that uses Color.js directly, and `src/library.js` finds it.
+- `src/answers.js` answers everything that is about color. The server is there to use all processors, to read and write
+  scenes, and to load any checkout of Color.js.
+- `web` has what is different without a server: `backend.js` hands the same requests to workers of the browser, and
+  `library.js` uses a copy of Color.js. `tools/build_web.js` puts it together with `page` and what it needs of `src`, and
+  `tools/check_web.js` checks that it starts. It has no files, and no `--color`.
 
 ## Left out
 

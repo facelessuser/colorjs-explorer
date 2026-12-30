@@ -15,7 +15,9 @@
     "render": "node src/cli.js render",
     "test": "node --test \"tests/*.test.js\"",
     "test:ci": "node --test --test-concurrency=1 \"tests/*.test.js\"",
-    "lint": "eslint . && stylelint \"page/**/*.css\""
+    "web": "node tools/build_web.js",
+    "web:check": "node tools/build_web.js && node tools/check_web.js",
+    "lint": "eslint . && stylelint \"{page,web}/**/*.css\""
   },
   "engines": {
     "node": ">= 26"

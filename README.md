@@ -8,6 +8,8 @@ An environment to explore color spaces with [Color.js](https://github.com/color-
 found from the command line. It is [ColorAide Explorer](https://github.com/facelessuser/coloraide-explorer) with all of
 its color math replaced. It needs Node 26 or later, and a browser.
 
+**[Try it in your browser](https://facelessuser.github.io/colorjs-explorer/)**, without installing anything.
+
 ![The window, with slices of sRGB inside the wires of Display P3 in 3D and its controls](images/screenshot.png)
 
 ```
@@ -71,6 +73,20 @@ orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything
 The house, or a double-click, goes back to how the scene was seen when it was opened or last saved.
 
 What is different from ColorAide Explorer, and what was left out, is in [NOTES.md](NOTES.md).
+
+## Without a Server
+
+There is also a version that runs entirely in the browser, which is at
+https://facelessuser.github.io/colorjs-explorer/. Any server for files can host it. It has no files of its own, so to keep
+a scene, copy its JSON, and paste it to bring it back.
+
+```
+npm run web         # Build it in `build/web`
+npm run web:check   # Build it, and check that it starts
+```
+
+It has a copy of Color.js. To use another, set `EXPLORER_COLOR` to its folder when building it. The `publish` workflow puts
+it on GitHub Pages, for every tag, or when it is started by hand.
 
 ## Development
 
