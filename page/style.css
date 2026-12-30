@@ -655,12 +655,13 @@ button:disabled {
 /* With little room, the controls are below, where they are not in the way */
 @media (min-width: 760.02px) {
   body {
+    grid-template-columns: minmax(0, 1fr) var(--panel, 340px);
     overflow: hidden;
   }
 
   /* It keeps its width, so that nothing in it moves around while it slides out of the window */
   #panel {
-    width: 340px;
+    width: var(--panel, 340px);
   }
 
   body:has(#fold[aria-expanded="false"]) {
@@ -680,7 +681,38 @@ button:disabled {
   }
 }
 
+/* What the controls are made wider with, along all of their edge */
+#widen {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+#widen:is(:hover, :focus-visible),
+.widening #widen {
+  background: var(--line);
+}
+
+body:has(#fold[aria-expanded="false"]) #widen {
+  display: none;
+}
+
+/* It follows the pointer, wherever that is */
+body.widening {
+  cursor: col-resize;
+  transition: none;
+  user-select: none;
+}
+
 @media (max-width: 760px) {
+  #widen {
+    display: none;
+  }
+
   body {
     grid-template-columns: minmax(0, 1fr);
     height: auto;

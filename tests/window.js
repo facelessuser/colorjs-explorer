@@ -819,6 +819,48 @@ const TESTS = {
     await fits()
   },
 
+  async 'make the controls wider'() {
+    await show({})
+    const edge = $('widen')
+    const width = () => $('panel').offsetWidth
+    const saved = () => localStorage.getItem('explorer-width')
+    const type = key => edge.dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true}))
+    if (window.innerWidth <= 760) {
+      check(!edge.checkVisibility(), 'There is no room for it')
+      return
+    }
+    // Synthetic pointers can't be captured
+    edge.setPointerCapture = () => {}
+    const at = window.innerWidth - width() - 2
+    const send = (name, x) => edge.dispatchEvent(new PointerEvent(name, {clientX: x, button: 0}))
+    const most = Math.max(340, window.innerWidth * 0.6)
+    same(width(), 340, 'width')
+    send('pointerdown', at)
+    send('pointermove', at - 40)
+    near(width(), Math.min(380, most), 'width while it is dragged', 1)
+    send('pointermove', 0)
+    near(width(), most, 'width, which has to leave some room', 1)
+    near($('view').clientWidth, window.innerWidth - width(), 'room that is left', 1)
+    send('pointermove', window.innerWidth)
+    same(width(), 340, 'width, which is never less than usual')
+    send('pointermove', at - 40)
+    send('pointerup', at - 40)
+    const wide = width()
+    near(parseFloat(saved()), wide, 'what is remembered', 1)
+    send('pointermove', at - 90)
+    same(width(), wide, 'width after letting go')
+    type('ArrowRight')
+    near(width(), Math.max(340, wide - 20), 'width after using a key', 1)
+    same(edge.ariaValueNow, String(width()), 'value')
+    // There is nothing to change while they are hidden
+    $('fold').click()
+    check(!edge.checkVisibility(), 'It should be hidden as well')
+    $('fold').click()
+    edge.dispatchEvent(new MouseEvent('dblclick'))
+    same([saved(), edge.ariaValueNow], ['', '340'], 'width after a reset')
+    delete edge.setPointerCapture
+  },
+
   async 'how opaque a diagram is'() {
     await show({view: 'cie'})
     const range = control('Opacity', 'cut')

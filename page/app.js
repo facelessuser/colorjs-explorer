@@ -232,6 +232,8 @@ function notice(text) {
 const ROOM = 900
 const UPSCALE = 'explorer-upscale'
 const FOLDED = 'explorer-folded'
+// How wide the controls are, if not as usual
+const WIDTH = 'explorer-width'
 const SECTIONS = 'explorer-sections'
 const UNUSED = 'explorer-unused'
 const TOOL = 'explorer-tool'
@@ -2551,6 +2553,62 @@ function fold(folded) {
   $('fold').title = folded ? 'Show the controls' : 'Hide the controls'
 }
 
+function setupWidth() {
+  // Have the controls be as wide as wanted, but leave some of the window to what is drawn
+
+  const edge = $('widen')
+  const [usual, most] = [340, () => Math.max(340, Math.floor(window.innerWidth * 0.6))]
+  // This may be too much for now, but not for a larger window
+  let wanted = parseFloat(kept(WIDTH)) || usual
+  const width = () => clamp(wanted, usual, most())
+  const apply = () => {
+    document.documentElement.style.setProperty('--panel', `${width()}px`)
+    Object.assign(edge, {ariaValueMin: String(usual), ariaValueMax: String(most()), ariaValueNow: String(width())})
+  }
+  const widen = value => {
+    wanted = clamp(Math.round(value), usual, most())
+    apply()
+  }
+  const keepWidth = () => keep(WIDTH, wanted === usual ? '' : String(wanted))
+
+  apply()
+  window.addEventListener('resize', apply)
+
+  // How far the pointer is from the edge
+  let off = null
+  edge.onpointerdown = e => {
+    if (e.button === 0) {
+      edge.setPointerCapture(e.pointerId)
+      off = window.innerWidth - width() - e.clientX
+      document.body.classList.add('widening')
+    }
+  }
+  edge.onpointermove = e => {
+    if (off !== null) {
+      widen(window.innerWidth - e.clientX - off)
+    }
+  }
+  edge.onpointerup = edge.onpointercancel = () => {
+    if (off !== null) {
+      off = null
+      document.body.classList.remove('widening')
+      keepWidth()
+    }
+  }
+  edge.ondblclick = () => {
+    widen(usual)
+    keepWidth()
+  }
+  edge.onkeydown = e => {
+    const step = {ArrowLeft: 20, ArrowRight: -20}[e.key]
+    if (step) {
+      e.preventDefault()
+      widen(width() + step)
+      keepWidth()
+    }
+  }
+}
+
 function sections() {
   // Open and close sections like they were the last time
   let saved = {}
@@ -2666,6 +2724,7 @@ function setup() {
   }
   setupTools()
   sections()
+  setupWidth()
   fold(kept(FOLDED) === 'yes')
   $('fold').onclick = () => {
     const folded = $('fold').ariaExpanded === 'true'

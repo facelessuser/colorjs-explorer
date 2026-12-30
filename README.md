@@ -60,7 +60,7 @@ What is shown is a scene, which is a small JSON file:
 | `white-points` | CIE | The white points that Color.js has |
 
 Every layer can have a `title`, which is what it is called in the window, and in legends. In the window, use its pencil, or
-double-click its name.
+double-click its name. The edge of the controls can be dragged to make them wider.
 
 To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
