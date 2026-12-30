@@ -53,6 +53,8 @@ export const PLANE = {
   // Whether those ranges fill the plot, even if both axes would then no longer have the same scale
   stretch: ['bool', false]
 }
+// What every layer has, the title being what it is called in the window, and in legends
+export const COMMON = {visible: ['bool', true], title: ['text', '']}
 // How a CIE diagram looks, `white` being what looks white in it
 export const DIAGRAM = {
   chromaticity: ['choice', 'xy-1931', 'chromaticities'],

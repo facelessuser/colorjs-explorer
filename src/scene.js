@@ -8,6 +8,7 @@ import {
   CAMERA,
   CHARTS,
   CHOICES,
+  COMMON,
   CUT,
   DETAIL,
   DIAGRAM,
@@ -90,7 +91,7 @@ export function normalize(scene) {
       )
     }
     const where = `Layer ${i + 1} (${type})`
-    const checked = check(where, without(layer, ['type']), {visible: ['bool', true], ...LAYERS[type].fields})
+    const checked = check(where, without(layer, ['type']), {...COMMON, ...LAYERS[type].fields})
     if (type === 'slice') {
       const cuts = Object.keys(LAYOUTS[space].cuts)
       // The first is across what goes up, such as lightness
@@ -138,7 +139,8 @@ export function setDefaults(given) {
 export function takesText(parents, target, name) {
   // Check if something in a scene can only be text, `parents` being the names that lead to what it is in
   const [first] = parents
-  const fields = first === undefined ? SCENE : first === 'layers' ? LAYERS[target.type]?.fields : PARTS[first]
+  const layer = LAYERS[target.type] && {...COMMON, ...LAYERS[target.type].fields}
+  const fields = first === undefined ? SCENE : first === 'layers' ? layer : PARTS[first]
   return ['text', 'color', 'choice', 'easing'].includes(fields?.[name]?.[0])
 }
 

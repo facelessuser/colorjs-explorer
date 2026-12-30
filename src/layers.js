@@ -82,7 +82,7 @@ function plotGamut(layer, scene) {
     tint,
     regions: (levels.length ? levels : [[null, '']]).map(([lightness, label]) => ({
       ...region(gamut, lightness, chart, white, scene.display),
-      label: gamut + (peak === null ? '' : ` ${peak} cd/m²`) + label,
+      label: (layer.title || gamut + (peak === null ? '' : ` ${peak} cd/m²`)) + label,
       color: tint,
       style,
       opacity
@@ -283,7 +283,7 @@ function plotDeltaE(layer, scene) {
   }
   // It is only used once all layers are known, but has to be a color
   shade(layer, 'color', scene)
-  return {marks, lines, labels, report, keys: layer.labels ? [{label: `ΔE ${method}`, color: null}] : []}
+  return {marks, lines, labels, report, keys: layer.labels ? [{label: layer.title || `ΔE ${method}`, color: null}] : []}
 }
 
 function plotSpectralLocus(layer, scene) {

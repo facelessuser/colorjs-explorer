@@ -123,7 +123,9 @@ function nameRows(scene) {
   const names = {}
   let count = 0
   for (const [i, layer] of layers) {
-    const extra = differ.map(n => n === 'options' ? nameOptions(layer[n]) : layer[n])
+    const extra = layer.title && layers.length > 1 ?
+      [layer.title] :
+      differ.map(n => n === 'options' ? nameOptions(layer[n]) : layer[n])
     for (const method of layer.methods) {
       // Colors stay with a method when other layers are hidden
       names[`${i}|${method}`] = [count++, [method, ...extra].filter(Boolean).join(', ')]
@@ -335,9 +337,10 @@ function nameContrasts(scene) {
   const layers = scene.layers.map((layer, i) => [i, layer]).filter(([, l]) => l.type === 'contrast')
   const differ = ['color', 'background'].filter(n => layers.some(([, l]) => l[n] !== layers[0][1][n]))
   // Colors stay with a layer when others are hidden
-  return Object.fromEntries(
-    layers.map(([i, layer], n) => [i, [n, differ.map(d => layer[d]).join(' on ') || 'background']])
-  )
+  return Object.fromEntries(layers.map(([i, layer], n) => {
+    const title = layers.length > 1 && layer.title
+    return [i, [n, title || differ.map(d => layer[d]).join(' on ') || 'background']]
+  }))
 }
 
 // Every method that has a panel, in order
@@ -364,7 +367,7 @@ function tellApart(scene) {
   return Object.fromEntries(layers.map(([i, layer], n) => {
     const label = differ.map(name => words[name](layer)).filter(Boolean)
       .join(', ')
-    return [i, [n, label || `interpolation ${n + 1}`]]
+    return [i, [n, layer.title || label || `interpolation ${n + 1}`]]
   }))
 }
 

@@ -1159,7 +1159,8 @@ const TESTS = {
     set(control('View'), '2d')
     await until(() => drawn().scene.view === '2d', '2D is shown')
     await settle()
-    same([shown(), $('away').hidden], [types(), true], 'layers in 2D')
+    const names = ['gamut', 'interpolate 1', 'interpolate 2', 'gamut-map']
+    same([shown(), $('away').hidden], [names, true], 'layers in 2D')
     $('away-toggle').click()
   },
 
@@ -1192,6 +1193,58 @@ const TESTS = {
     same(document.activeElement.id, 'add', 'control that is in use')
   },
 
+  async 'name layers'() {
+    const layers = [{type: 'gamut'}, {type: 'gamut'}, {type: 'gamut', gamut: 'rec2020'}, {type: 'colors', colors: ['red']}]
+    await show({space: 'oklab', layers})
+    const boxes = () => [...document.querySelectorAll('#layers .layer')]
+    const names = () => boxes().map(b => b.querySelector('.toggle').textContent)
+    const type = key => document.activeElement.dispatchEvent(
+      new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})
+    )
+    same(names(), ['gamut 1 · srgb · solid', 'gamut 2 · srgb · solid', 'gamut · rec2020 · solid', 'colors · red'], 'names')
+    same(boxes()[1].querySelector('.remove').ariaLabel, 'Remove gamut 2', 'label')
+
+    // Use the pencil
+    boxes()[1].querySelector('.rename').click()
+    same(document.activeElement.placeholder, 'gamut', 'placeholder')
+    document.activeElement.value = ' Monitor '
+    type('Enter')
+    await settle()
+    same(names().slice(0, 2), ['gamut · srgb · solid', 'Monitor · gamut · srgb · solid'], 'names with a title')
+    same(state().layers.map(l => l.title), ['', 'Monitor', '', ''], 'titles')
+    check(document.activeElement === boxes()[1].querySelector('.toggle'), 'It should still be in use')
+
+    // Select it twice, and change your mind
+    boxes()[1].querySelector('.toggle').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+    document.activeElement.value = 'Nope'
+    type('Escape')
+    same(names()[1], 'Monitor · gamut · srgb · solid', 'name that was kept')
+
+    // Going elsewhere keeps it, and what was used for that still works
+    boxes()[2].querySelector('.rename').click()
+    document.activeElement.value = 'TV'
+    const other = boxes()[3].querySelector('header input')
+    const input = document.activeElement
+    other.focus()
+    if (input.isConnected) {
+      // Firefox doesn't tell if its window isn't in use
+      input.dispatchEvent(new FocusEvent('blur'))
+    }
+    other.click()
+    await settle()
+    same([state().layers[2].title, state().layers[3].visible], ['TV', false], 'title, and a layer that was hidden')
+
+    // Without a title, it is numbered again
+    boxes()[1].querySelector('.rename').click()
+    document.activeElement.value = ''
+    type('Enter')
+    await settle()
+    same(names().slice(0, 2), ['gamut 1 · srgb · solid', 'gamut 2 · srgb · solid'], 'names without a title')
+    $('undo').click()
+    await settle()
+    same(names()[1], 'Monitor · gamut · srgb · solid', 'name after undoing it')
+  },
+
   async 'close layers'() {
     await show({layers: [
       {type: 'gamut', gamut: 'p3'},
@@ -1202,7 +1255,6 @@ const TESTS = {
     const toggles = () => boxes().map(b => b.querySelector('.toggle'))
     const seen = name => boxes().map(b => Boolean(b.querySelector(name)?.checkVisibility()))
     same(seen('.fields'), [true, true, true], 'fields')
-    same(seen('.toggle span'), [false, false, false], 'summaries')
     toggles().forEach(t => t.click())
     same(seen('.fields'), [false, false, false], 'fields of layers that are closed')
     // It has to be clear which is which, and what is wrong

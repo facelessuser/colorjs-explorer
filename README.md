@@ -59,6 +59,9 @@ What is shown is a scene, which is a small JSON file:
 | `spectral-locus` | 3D, 2D | Where single wavelengths are |
 | `white-points` | CIE | The white points that Color.js has |
 
+Every layer can have a `title`, which is what it is called in the window, and in legends. In the window, use its pencil, or
+double-click its name.
+
 To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
 The house, or a double-click, goes back to how the scene was seen when it was opened or last saved.

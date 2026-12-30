@@ -8,7 +8,7 @@ import {reaches, tame} from '../src/charts.js'
 import {CONTRASTS, contrast, read, values} from '../src/color.js'
 import {CHOICES, DETAIL, LAYERS, SCENE, SPACELESS, SceneError} from '../src/fields.js'
 import {lattice, reach, sample, sampleMapped} from '../src/geometry.js'
-import {info, normalize, pick, plot, setDefaults, trim} from '../src/scene.js'
+import {info, normalize, pick, plot, setDefaults, takesText, trim} from '../src/scene.js'
 import {find} from '../src/server.js'
 import {close, draw} from './util.js'
 
@@ -206,6 +206,42 @@ test('contrasts are named by what is different, and the rest is only there once'
   const {chart} = contrasts({methods: ['WCAG21']}, {methods: ['Lstar', 'WCAG21'], background: 'white'})
   assert.deepEqual(chart.panels.map(p => p.name), ['WCAG21', 'Lstar'])
   assert.deepEqual(chart.curves.map(c => c.panel), [0, 1, 0])
+})
+
+test('legends use the title of a layer, and what it is, or what is different, without one', () => {
+  const regions = draw([
+    {type: 'gamut', gamut: 'rec2020', title: 'TV', peak: 1000},
+    {type: 'gamut', title: 'Old', lightness: [50, 70]},
+    {type: 'gamut'}
+  ], {view: 'cie'}).plots.flatMap(p => p.regions.map(r => r.label))
+  assert.deepEqual(regions, ['TV', 'Old L*=50', 'Old L*=70', 'srgb'])
+  const keys = draw([{type: 'delta-e', title: 'Strict'}, {type: 'delta-e', method: '76'}], {view: '2d'})
+    .plots.flatMap(p => p.keys.map(k => k.label))
+  assert.deepEqual(keys, ['Strict', 'ΔE 76'])
+
+  // These have nothing to tell apart if there is only one
+  for (const [view, expected, type, ...own] of [
+    ['channels', ['Mine', 'oklab'], 'interpolate', {space: 'srgb'}, {space: 'oklab'}],
+    ['contrast', ['text', 'Mine', 'black'], 'contrast', {background: 'white'}, {background: 'black'}],
+    [
+      'mapping',
+      ['original', 'clip, Mine', 'clip, p3'],
+      'gamut-sweep',
+      {methods: ['clip'], gamut: 'srgb'},
+      {methods: ['clip'], gamut: 'p3'}
+    ]
+  ]) {
+    const layers = own.map((o, i) => ({type, ...o, title: i ? '' : 'Mine'}))
+    const labels = given => draw(given, {view}).chart.strips.map(s => s.label)
+    assert.deepEqual(labels(layers), expected, view)
+    assert(!labels([layers[0]]).some(l => l.includes('Mine')), view)
+  }
+})
+
+test('a title can only be text', () => {
+  const scene = normalize({layers: [{type: 'gamut'}]})
+  assert(takesText(['layers', '0'], scene.layers[0], 'title'))
+  assert(!takesText(['layers', '0'], scene.layers[0], 'visible'))
 })
 
 test('contrasts that make no sense are refused', () => {

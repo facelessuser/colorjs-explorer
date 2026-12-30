@@ -518,8 +518,9 @@ button:disabled {
   display: none;
 }
 
-.layer:not(.closed) .toggle span {
-  display: none;
+.layer header .title {
+  flex: 1;
+  min-width: 0;
 }
 
 /* Layers that can't be shown in this view */
@@ -562,10 +563,6 @@ button:disabled {
 
 .sorting .layer header {
   margin-bottom: 0;
-}
-
-.sorting .layer .toggle span {
-  display: inline;
 }
 
 #layers.sorting .handle {

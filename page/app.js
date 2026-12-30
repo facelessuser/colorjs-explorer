@@ -1061,6 +1061,21 @@ function summarize(layer) {
     .join(' · ')
 }
 
+function entitle() {
+  // What layers are called, and what is said about them. Those that would look the same are numbered, which doesn't
+  // depend on layers that are listed somewhere else.
+  const shown = new Set(places(true))
+  const all = state.layers.map(layer => {
+    const about = summarize(layer)
+    return [layer.title || layer.type, [layer.title && layer.type, about].filter(Boolean).join(' · ')]
+  })
+  const same = all.map((own, k) => all.flatMap((other, i) => other.join('\n') === own.join('\n') && shown.has(i) === shown.has(k) ? [i] : []))
+  return all.map(([name, about], i) => ({
+    name: same[i].length > 1 ? `${name} ${same[i].indexOf(i) + 1}` : name,
+    about
+  }))
+}
+
 function reorder(from, to) {
   // This is only about layers that are shown. All others stay where they are.
   const all = places(true)
@@ -1074,7 +1089,7 @@ function reorder(from, to) {
   refresh()
 }
 
-function grip(box, type, i, count) {
+function grip(box, i, count) {
   // What a layer is dragged by, `i` being its place among those that are shown
 
   const list = $('layers')
@@ -1082,8 +1097,7 @@ function grip(box, type, i, count) {
     type: 'button',
     className: 'handle',
     textContent: '\u283F',
-    title: 'Drag to change the order, or use the up and down arrow keys',
-    ariaLabel: `Move ${type}, ${i + 1} of ${count}`
+    title: 'Drag to change the order, or use the up and down arrow keys'
   })
   const middle = e => {
     const {top, height} = e.getBoundingClientRect()
@@ -1166,6 +1180,7 @@ function grip(box, type, i, count) {
 
 // Lines of icons, on a grid of 16 by 16
 const ICONS = {
+  rename: 'M3 13l.6-2.8 7.4-7.4 2.2 2.2-7.4 7.4zM9.5 4.3l2.2 2.2',
   duplicate: 'M6 5.5h7.5v8H6zM10.5 5.5v-3h-8v8H6',
   remove: 'M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4'
 }
@@ -1210,10 +1225,10 @@ function buildAway() {
   $('away-toggle').textContent = `${all.length} ${all.length === 1 ? 'layer' : 'layers'} not shown in this view`
   $('away-toggle').ariaExpanded = String(listed)
   $('away-list').hidden = !listed
+  const titles = entitle()
   $('away-list').replaceChildren(...all.map((i, at) => {
-    const layer = state.layers[i]
-    const about = summarize(layer)
-    const remove = iconButton('remove', layer.type, () => {
+    const {name, about} = titles[i]
+    const remove = iconButton('remove', name, () => {
       drop([i])
       const next = $('away-list').querySelectorAll('button')
       ;(next[Math.min(at, next.length - 1)] || $('add')).focus()
@@ -1221,7 +1236,7 @@ function buildAway() {
     })
     return element(
       'li', {},
-      element('div', {}, element('strong', {textContent: layer.type}), about && ` · ${about}`),
+      element('div', {}, element('strong', {textContent: name}), about && ` · ${about}`),
       remove
     )
   }))
@@ -1238,41 +1253,97 @@ function restart() {
   }
 }
 
+function rename(layer, toggle, apply) {
+  // Edit the title of a layer right where it is
+
+  const input = element('input', {
+    type: 'text',
+    className: 'title',
+    value: layer.title,
+    placeholder: layer.type,
+    ariaLabel: `Title of ${layer.type}`
+  })
+  let editing = true
+  const close = (wanted, focus) => {
+    // Taking it away makes it lose focus, which gets here again
+    if (!editing) {
+      return
+    }
+    editing = false
+    input.replaceWith(toggle)
+    if (focus) {
+      toggle.focus()
+    }
+    const title = input.value.trim()
+    if (wanted && title !== layer.title) {
+      layer.title = title
+      apply()
+    }
+  }
+  input.onblur = () => close(input.isConnected, false)
+  input.onkeydown = e => {
+    if (['Enter', 'Escape'].includes(e.key) && !e.isComposing) {
+      e.preventDefault()
+      e.stopPropagation()
+      close(e.key === 'Enter', true)
+    }
+  }
+  toggle.replaceWith(input)
+  input.focus()
+  input.select()
+}
+
 function buildLayers() {
   sliders = []
   const all = places(true)
+  // What a layer is called can depend on all others
+  const updates = []
+  const updateAll = () => {
+    const now = entitle()
+    updates.forEach(update => update(now))
+  }
   $('add').replaceChildren(
     new Option('Choose…', ''), ...Object.keys(info.layers).filter(suits)
       .map(n => new Option(n, n))
   )
   $('layers').replaceChildren(...all.map((i, at) => {
     const layer = state.layers[i]
-    const visible = element('input', {type: 'checkbox', checked: layer.visible, ariaLabel: `Show ${layer.type}`})
+    const visible = element('input', {type: 'checkbox', checked: layer.visible})
     visible.onchange = () => {
       layer.visible = visible.checked
       refresh()
     }
-    const duplicate = iconButton('duplicate', layer.type, () => {
+    const duplicate = iconButton('duplicate', '', () => {
       state.layers.splice(i + 1, 0, structuredClone(layer))
       results.splice(i + 1, 0, results[i])
       buildLayers()
       goTo(at + 1)
       refresh()
     })
-    const remove = iconButton('remove', layer.type, () => {
+    const remove = iconButton('remove', '', () => {
       drop([i])
       goTo(at)
       refresh()
     })
-    const summary = element('span')
-    const toggle = element(
-      'button', {type: 'button', className: 'toggle'}, element('strong', {textContent: layer.type}), summary
-    )
+    const [heading, summary] = [element('strong'), element('span')]
+    const toggle = element('button', {type: 'button', className: 'toggle'}, heading, summary)
     const box = element('div', {className: 'layer'})
-    const update = () => {
-      const about = summarize(layer)
+    const handle = grip(box, at, all.length)
+    const edit = () => rename(layer, toggle, () => {
+      // Whatever was clicked to get here has to stay
+      updateAll()
+      refresh({animate: false})
+    })
+    const pencil = iconButton('rename', '', edit)
+    toggle.ondblclick = edit
+    const update = now => {
+      const {name, about} = now[i]
+      heading.textContent = name
       summary.textContent = about && ` · ${about}`
-      toggle.title = closed.has(identify(layer)) ? about : ''
+      toggle.title = [name, about].filter(Boolean).join(' · ')
+      visible.ariaLabel = `Show ${name}`
+      handle.ariaLabel = `Move ${name}, ${at + 1} of ${all.length}`
+      ;[pencil, duplicate, remove].forEach(b => { b.ariaLabel = `${b.title} ${name}` })
       toggle.ariaExpanded = String(!closed.has(identify(layer)))
       box.classList.toggle('closed', closed.has(identify(layer)))
     }
@@ -1280,9 +1351,9 @@ function buildLayers() {
       if (!closed.delete(identify(layer))) {
         closed.add(identify(layer))
       }
-      update()
+      updateAll()
     }
-    update()
+    updates.push(update)
     const fields = info.layers[layer.type]
     const names = Object.keys(fields).filter(
       name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire')
@@ -1290,7 +1361,7 @@ function buildLayers() {
     let changed = null
     const made = controls(layer, fields, names, (name, dragging) => {
       changed?.(name)
-      update()
+      updateAll()
       if (name === 'style') {
         // Only wires can go without a face, which comes after the style, so what is in use stays where it is
         const inputs = () => [...$('layers').querySelectorAll('input, select')]
@@ -1304,12 +1375,13 @@ function buildLayers() {
       changed = tie(layer, names, made)
     }
     box.append(
-      element('header', {}, grip(box, layer.type, at, all.length), visible, toggle, duplicate, remove),
+      element('header', {}, handle, visible, toggle, pencil, duplicate, remove),
       element('div', {className: 'fields'}, ...made),
       element('div', {className: 'results'}, ...report(i))
     )
     return box
   }))
+  updateAll()
   buildAway()
 }
 
@@ -2607,7 +2679,7 @@ function setup() {
     e.target.value = ''
     if (type) {
       const fields = Object.entries(info.layers[type]).map(([n, f]) => [n, structuredClone(f.default)])
-      state.layers.push({type, visible: true, ...Object.fromEntries(fields)})
+      state.layers.push({type, visible: true, title: '', ...Object.fromEntries(fields)})
       fillSlices(state)
       buildLayers()
       refresh()
