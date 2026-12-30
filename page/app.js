@@ -4,6 +4,7 @@ import {ask, begins, numbers} from '/backend.js'
 import {css} from '/common.js'
 import {askName, askSure} from '/dialog.js'
 import {enclose, outline} from '/marquee.js'
+import {readLink} from '/link.js'
 import {Picker} from '/picker.js'
 import {Renderer} from '/renderer.js'
 import {aim, angles, faced, swing} from '/spatial.js'
@@ -2527,6 +2528,28 @@ async function open(name) {
   await load(next)
 }
 
+async function loadLink() {
+  // The same as pasting what is there as JSON and applying it
+  const scene = await askName({
+    title: 'Load JSON from a link',
+    label: 'Link',
+    name: '',
+    about: 'It replaces the scene as if it was pasted, which can be undone. Links to a gist, or to a file on GitHub, work as well.',
+    action: 'Load'
+  }, async link => {
+    const text = await readLink(link)
+    try {
+      JSON.parse(text)
+    } catch (e) {
+      throw new Error(`What is there is not JSON: ${e.message}`, {cause: e})
+    }
+    return {done: await complete(JSON.parse(text))}
+  })
+  if (scene) {
+    await load(scene)
+  }
+}
+
 function act(id, action) {
   $(id).addEventListener('click', async () => {
     try {
@@ -2799,6 +2822,7 @@ function setup() {
     }
   }
   act('apply', async () => load(await complete(JSON.parse($('json').value))))
+  act('from-link', loadLink)
   act('save-image', saveImage)
   act('save-scene', () => current ? save() : saveAs())
   act('save-as', () => saveAs())

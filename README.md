@@ -66,7 +66,8 @@ double-click its name. The edge of the controls can be dragged to make them wide
 
 Saving scenes and images is at the top of the controls. If there are layers that are not shown in the current view, saving
 asks whether to keep them. Below "Scene as JSON" is "Copy command", which copies a command that draws that JSON without a
-window, for Bash and Zsh, PowerShell, or Command Prompt. Use it in the folder of this project.
+window, for Bash and Zsh, PowerShell, or Command Prompt. Use it in the folder of this project. "Load JSON from a link"
+replaces the scene with one from somewhere else, such as a gist or a file on GitHub. The site has to let other pages read it.
 
 To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
@@ -78,7 +79,7 @@ What is different from ColorAide Explorer, and what was left out, is in [NOTES.m
 
 There is also a version that runs entirely in the browser, which is at
 https://facelessuser.github.io/colorjs-explorer/. Any server for files can host it. It has no files of its own, so to keep
-a scene, copy its JSON, and paste it to bring it back.
+a scene, copy its JSON, and paste it or load it from a link to bring it back.
 
 ```
 npm run web         # Build it in `build/web`

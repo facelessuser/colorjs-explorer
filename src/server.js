@@ -28,6 +28,7 @@ const PAGE = Object.fromEntries([
   'marquee.js',
   'common.js',
   'backend.js',
+  'link.js',
   'logo.svg'
 ].map(name => [name === 'index.html' ? '/' : `/${name}`, name]))
 // Large enough for an image of any size that is likely to be asked for

@@ -15,7 +15,7 @@ async function leave(dialog, form) {
   dialog.close()
 }
 
-export async function askName({title, name, about, action, first = null, other = ''}, use) {
+export async function askName({title, name, label = 'Name', about, action, first = null, other = ''}, use) {
   // Get what `use` makes of the name, or nothing if there is none after all. It gets the name, and what was agreed to. If
   // there is something to agree to first, it has a `problem`, the `action` that agrees, and what to have `agreed` to then.
   // Anything that it fails with is shown, so that the name can be changed. `first` is a problem that is there already.
@@ -43,6 +43,7 @@ export async function askName({title, name, about, action, first = null, other =
   $('dialog-title').textContent = title
   $('dialog-about').textContent = about
   $('dialog-label').hidden = box.hidden = !named
+  $('dialog-label').textContent = label
   box.value = name ?? ''
   $('dialog-other').hidden = !other
   $('dialog-other').textContent = other

@@ -1,6 +1,7 @@
 // Use the window like someone would, by working its controls. `window.test.js` adds this to the page.
 
 import {contrast, rim} from '/common.js'
+import {direct} from '/link.js'
 import {Renderer} from '/renderer.js'
 
 const $ = id => document.getElementById(id)
@@ -1704,6 +1705,72 @@ const TESTS = {
     set(control('Color'), '')
     await settle()
     same(errors(), [], 'errors')
+  },
+
+  async 'load from a link'() {
+    const gist = 'https://gist.githubusercontent.com/me/1a2b/raw'
+    for (const [link, expected] of [
+      ['https://gist.github.com/me/1a2b', gist],
+      ['https://gist.github.com/me/1a2b#file-scene-json', gist],
+      ['https://gist.github.com/me/1a2b/raw/3c/scene.json', `${gist}/3c/scene.json`],
+      ['https://github.com/me/it/blob/main/a/b.json', 'https://raw.githubusercontent.com/me/it/main/a/b.json'],
+      [gist, gist],
+      ['https://example.com/blob/scene.json?a=1', 'https://example.com/blob/scene.json?a=1']
+    ]) {
+      same(direct(link), expected, link)
+    }
+
+    await show({space: 'oklab'})
+    const before = $('json').value
+    const {fetch: usual} = window
+    const asked = []
+    const there = {
+      'https://example.com/scene.json': () => new Response('{"title": "linked", "detail": "draft", "space": "srgb"}'),
+      'https://example.com/page': () => new Response('<html>'),
+      'https://example.com/wrong': () => new Response('{"space": "nope"}'),
+      'https://example.com/broken': () => new Response('', {status: 500}),
+      'https://example.com/private': () => { throw new TypeError('Failed to fetch') }
+    }
+    window.fetch = async (path, options) => {
+      if (!path.startsWith('https:')) {
+        return usual(path, options)
+      }
+      asked.push([path, options.credentials])
+      return there[path] ? there[path]() : new Response('', {status: 404})
+    }
+    try {
+      $('from-link').click()
+      await until(asking, 'it asks for a link')
+      same($('dialog-label').textContent, 'Link', 'label')
+      check($('dialog-submit').disabled, 'It should need a link')
+      for (const [link, expected] of [
+        ['scene.json', 'not a link'],
+        ['file:///scene.json', 'not a link'],
+        ['https://example.com/gone', 'nothing at this link'],
+        ['https://example.com/page', 'not JSON'],
+        ['https://example.com/wrong', "'space' cannot be 'nope'"],
+        ['https://example.com/broken', '500'],
+        ['https://example.com/private', 'does not let other pages']
+      ]) {
+        fill(link)
+        agree()
+        await until(() => $('dialog-problem').textContent.includes(expected), `it says what is wrong with ${link}`)
+        same($('json').value, before, 'scene')
+      }
+      fill(' https://example.com/scene.json ')
+      agree()
+      await until(() => state().title === 'linked' && drawn().scene.title === 'linked', 'it is loaded')
+    } finally {
+      window.fetch = usual
+    }
+    same(asked.length, 6, 'how often it asked')
+    same(asked.at(-1), ['https://example.com/scene.json', 'omit'], 'what it asked for')
+    same(state().space, 'srgb', 'space')
+    await until(() => !$('dialog').open, 'it is gone')
+    await settle()
+    $('undo').click()
+    await until(() => $('json').value === before, 'it is undone')
+    await settle()
   },
 
   async 'copy a command'() {
