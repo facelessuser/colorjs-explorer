@@ -55,16 +55,22 @@ export class Picker {
     this.sample = make('i')
     this.text = make('output')
     this.about = make('p')
+    this.take = make('button', {type: 'button', textContent: 'Use this color', hidden: true})
     this.select = make('select', {ariaLabel: 'Color space'}, ...Object.keys(channels).map(n => new Option(n, n)))
     this.rows = make('div', {className: 'rows'})
     this.element = make(
       'div', {id: 'picker', hidden: true, inert: true},
-      make('header', {}, this.sample, this.text), this.select, this.rows, this.about
+      make('header', {}, this.sample, this.text), this.take, this.select, this.rows, this.about
     )
     this.element.setAttribute('role', 'dialog')
     this.element.ariaLabel = 'Color picker'
     document.body.append(this.element)
     this.select.onchange = () => this.convert(this.select.value)
+    this.take.onclick = () => {
+      // This is gone once there is a color, but the keyboard should still be in here
+      this.select.focus()
+      this.commit(false)
+    }
 
     const inside = target => this.element.contains(target) || this.box?.parentElement.contains(target)
     for (const name of ['pointerdown', 'focusin']) {
@@ -128,6 +134,8 @@ export class Picker {
     this.box = box
     this.part = part
     this.element.hidden = this.element.inert = false
+    // What is shown is still about the last one
+    this.take.hidden = true
     this.read()
     this.place()
   }
@@ -200,7 +208,7 @@ export class Picker {
     // Show the color that is typed. If it isn't one, start from what is there.
     this.marked()
     const text = (split(this.box.value)[this.part] || '').trim()
-    let note = 'Nothing is set yet, moving a slider will'
+    let note = 'Nothing is set yet, use this color or move a slider'
     if (text) {
       try {
         const found = await this.answer({text})
@@ -252,6 +260,10 @@ export class Picker {
     }
     this.select.value = space
     this.text.textContent = text
+    if (this.take.hidden !== !note) {
+      this.take.hidden = !note
+      this.place()
+    }
     this.sample.style.setProperty('--shown', css(rgb, display, alpha))
     this.about.textContent = note || (outside ? `Outside ${display}, mapped with ${fit}` : '')
     this.sliders.forEach(({channel, range, number}, i) => {
@@ -302,7 +314,12 @@ export class Picker {
     const all = [...coords, alpha]
     all[i] = value
     this.color = {space, coords: all.slice(0, -1), alpha: all.at(-1)}
-    this.last = space
+    this.commit(dragging)
+  }
+
+  commit(dragging) {
+    // Have the current color written
+    this.last = this.color.space
     this.wanted = {...this.color, box: this.box, part: this.part, dragging}
     this.work ??= this.write()
   }
