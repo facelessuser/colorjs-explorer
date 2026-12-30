@@ -127,10 +127,11 @@ export function change(scene, setting) {
   target[last] = !Array.isArray(target) && takesText(parents, target, last) && typeof value !== 'string' ? text : value
 }
 
-function load(source, settings = []) {
+export function load(source, settings = []) {
   // Load a scene from a file, or from standard input
   try {
-    const scene = JSON.parse(readFileSync(source === '-' ? 0 : source, 'utf-8'))
+    // Windows PowerShell can put a byte order mark in front of what it passes on, and so do some editors
+    const scene = JSON.parse(readFileSync(source === '-' ? 0 : source, 'utf-8').replace(/^\uFEFF/, ''))
     settings.forEach(s => change(scene, s))
     return normalize(scene)
   } catch (e) {

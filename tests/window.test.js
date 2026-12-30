@@ -8,7 +8,7 @@ import {readFile, readdir, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {after, before, test} from 'node:test'
-import {Browser, findBrowser} from '../src/commands.js'
+import {Browser, findBrowser, load} from '../src/commands.js'
 import {LAYERS, Layer, parse} from '../src/fields.js'
 import {line, mark} from '../src/geometry.js'
 import {Server} from '../src/server.js'
@@ -186,8 +186,8 @@ for (const [shell, label, start, usual] of SHELLS) {
     await mkdir(join(place, 'src'), {recursive: true})
     await writeFile(join(place, 'src', 'cli.js'), `
       import {readFileSync, writeFileSync} from 'node:fs'
-      const scene = JSON.parse(readFileSync(0, 'utf-8'))
-      writeFileSync('told.json', JSON.stringify({args: process.argv.slice(2), scene}))
+      writeFileSync('given', readFileSync(0))
+      writeFileSync('told.json', JSON.stringify(process.argv.slice(2)))
     `)
     await writeFile(join(place, 'package.json'), '{"type": "module"}')
     let command = copied.copied[label]
@@ -200,7 +200,13 @@ for (const [shell, label, start, usual] of SHELLS) {
       spawnSync(shell, [...start, command], options) :
       spawnSync(command.trim(), {...options, shell: true})
     assert.equal(done.status, 0, done.stderr)
-    const {args, scene} = JSON.parse(await readFile(join(place, 'told.json'), 'utf-8'))
+    const args = JSON.parse(await readFile(join(place, 'told.json'), 'utf-8'))
+    const given = await readFile(join(place, 'given'))
+    let scene = null
+    assert.doesNotThrow(
+      () => { scene = load(join(place, 'given')) },
+      `${JSON.stringify(given.subarray(0, 60).toString('latin1'))} ${done.stderr}`
+    )
     assert.deepEqual(args.slice(0, 3), ['render', '-', '-o'])
     assert.match(args[3], /\.png$/)
     assert.equal(scene.title, copied.title)

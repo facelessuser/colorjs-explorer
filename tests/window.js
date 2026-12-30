@@ -1890,6 +1890,11 @@ const TESTS = {
       await until(() => !$('status').textContent, 'it stops saying so')
       await settle()
     }
+    const saved = async () => {
+      // It only says so once everything is drawn again, which can take longer than the question takes to be gone
+      await until(() => $('status').textContent.startsWith('Saved'), 'it is saved')
+      await quiet()
+    }
     const ask = async (id = 'save-as') => {
       await until(() => !$('dialog').open, 'nothing else is asked')
       $(id).click()
@@ -1902,16 +1907,18 @@ const TESTS = {
         await until(() => asking() && !question(), 'it asks for a name')
       }
       fill(file)
+      $('status').textContent = ''
       agree()
       await until(() => $('dialog-problem').textContent || !asking(), 'it is saved, or already there')
       if (asking()) {
         agree()
       }
-      await quiet()
+      await saved()
     }
     const answer = async id => {
+      $('status').textContent = ''
       $(id).click()
-      await quiet()
+      await (id === 'dialog-cancel' ? quiet() : saved())
     }
     const saves = async why => {
       // Save it without being asked
