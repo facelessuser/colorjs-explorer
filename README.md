@@ -62,6 +62,10 @@ What is shown is a scene, which is a small JSON file:
 Every layer can have a `title`, which is what it is called in the window, and in legends. In the window, use its pencil, or
 double-click its name. The edge of the controls can be dragged to make them wider.
 
+Saving scenes and images is at the top of the controls. If there are layers that are not shown in the current view, saving
+asks whether to keep them. Below "Scene as JSON" is "Copy command", which copies a command that draws that JSON without a
+window, for Bash and Zsh, PowerShell, or Command Prompt. Use it in the folder of this project.
+
 To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
 The house, or a double-click, goes back to how the scene was seen when it was opened or last saved.

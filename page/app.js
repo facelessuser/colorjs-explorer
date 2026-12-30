@@ -235,7 +235,6 @@ const FOLDED = 'explorer-folded'
 // How wide the controls are, if not as usual
 const WIDTH = 'explorer-width'
 const SECTIONS = 'explorer-sections'
-const UNUSED = 'explorer-unused'
 const TOOL = 'explorer-tool'
 const TOOL_3D = 'explorer-tool-3d'
 const LOCKED = 'explorer-locked'
@@ -347,6 +346,8 @@ let current = ''
 let original = ''
 // All of that scene, for where it was seen from
 let initial = null
+// Layers that are in that file, and not hidden there, however they are changed later on
+let written = new Set()
 
 function grouped(files) {
   // Scenes in a folder of the folder for scenes are below its name. All others come first.
@@ -367,6 +368,10 @@ function grouped(files) {
   return options
 }
 
+// What to press for something, as it is written on this computer
+const apple = /Mac|iP/.test(navigator.platform)
+const shortcut = (key, shift) => apple ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`
+
 function belongs(path, files = info.files) {
   current = path
   info.files = files
@@ -375,8 +380,7 @@ function belongs(path, files = info.files) {
   )
   $('open').value = path
   $('open').title = path
-  $('save-scene').textContent = path ? `Save to ${baseName(path)}` : 'Save scene as…'
-  $('save-as').hidden = !path
+  $('save-scene').title = `${path ? `Save to ${baseName(path)}` : 'Save scene'} (${shortcut('S')})`
   mark()
 }
 
@@ -490,6 +494,7 @@ function begin(scene) {
   // From here on, there are only changes if it is not this scene
   original = essence(scene)
   initial = structuredClone(scene)
+  written = new Set()
 }
 
 const matches = (a, b, about) => JSON.stringify(about(a)) === JSON.stringify(about(b))
@@ -1763,6 +1768,9 @@ function load(scene) {
   state = scene
   uncut = false
   results = []
+  // These are all new, so what they are is the only way to recognize those of the file
+  const known = new Set(initial.layers.map(l => JSON.stringify(l)))
+  state.layers.filter(l => l.visible && known.has(JSON.stringify(l))).forEach(l => written.add(identify(l)))
   build()
   // A different scene has nothing in common with the last
   return refresh({animate: false})
@@ -2420,13 +2428,37 @@ const startsFrom = () => current && !within() ? current.slice(0, -baseName(curre
 // Layers that can't be shown in this view, and that nobody hid on purpose
 const unused = () => places(false).filter(i => state.layers[i].visible)
 
-async function store(name, agreed, lean = false) {
-  // Save the scene, or tell what has to be agreed to first. If `lean`, that is without layers that are of no use.
+function undecided() {
+  // Those that nobody decided to keep yet. Saving them with the same view before was such a decision.
+  const all = unused()
+  return initial.view === state.view ? all.filter(i => !written.has(identify(state.layers[i]))) : all
+}
+
+async function sift(all) {
+  // Ask what to do with layers that aren't shown, and get those to leave out, or nothing if it shouldn't be saved at all
+
+  if (!all.length) {
+    return []
+  }
+  // Without anything else, there would be nothing to see, so that shouldn't be what is suggested
+  const others = places(true).length > 0
+  const [action, other] = others ? ['Leave out', 'Keep'] : ['Keep', 'Leave out']
+  const answer = await askSure({
+    title: `Keep ${all.length} ${all.length === 1 ? 'layer' : 'layers'} not shown in this view?`,
+    about: others ? 'If left out, undo brings them back in the window.' : 'No layer is shown in this view, so there would be nothing to see without them.',
+    action,
+    other
+  })
+  return answer ? (answer === 'other') === others ? [] : all : null
+}
+
+async function store(name, agreed, unwanted = []) {
+  // Save the scene without the layers that are unwanted, or tell what has to be agreed to first
 
   // What was just picked may not be there yet
   await picker.work
   const scene = structuredClone(state)
-  const unwanted = lean ? unused() : []
+  const wanted = state.layers.filter((l, i) => l.visible && !unwanted.includes(i)).map(identify)
   scene.layers = scene.layers.filter((_, i) => !unwanted.includes(i))
   const allowed = {overwrite: false, create: false, ...agreed}
   const saved = await ask('/save', {scene, name, current, ...allowed})
@@ -2445,6 +2477,7 @@ async function store(name, agreed, lean = false) {
     }
   }
   begin(scene)
+  written = new Set(wanted)
   showTools()
   belongs(saved.path, saved.files)
   if (unwanted.length) {
@@ -2458,36 +2491,30 @@ async function store(name, agreed, lean = false) {
   return {done: `Saved ${saved.file}`}
 }
 
-function saveAs(first = null) {
-  const {length} = unused()
-  // If there is nothing else, then this may just be a look at another view, so losing all of it has to be asked for
-  const others = places(true).length > 0
-  const option = length ? {
-    text: `Leave out ${length} ${length === 1 ? 'layer' : 'layers'} not shown in this view`,
-    note: others ? 'Undo brings them back in the window.' : 'No layer is shown in this view, so there would be nothing to see.',
-    checked: others && kept(UNUSED) !== 'keep'
-  } : null
+async function saveAs() {
+  // Another file is another decision, no matter what was kept before
+  const unwanted = await sift(unused())
+  return unwanted ? nameIt(unwanted) : ''
+}
+
+function nameIt(unwanted, first = null) {
   return askName({
     title: 'Save scene as',
     name: current ? within() || baseName(current) : `${fileName()}.json`,
     about: `Saved in ${startsFrom()}. The name can include a folder.`,
     action: 'Save',
-    first,
-    option
-  }, async (name, agreed, checked) => {
-    const found = await store(name, agreed, checked)
-    if (option && others && found.done) {
-      // Don't ask someone who wants to keep them to say so every time
-      keep(UNUSED, checked ? '' : 'keep')
-    }
-    return found
-  })
+    first
+  }, (name, agreed) => store(name, agreed, unwanted))
 }
 
 async function save() {
-  const found = await store(current, {overwrite: true})
+  const unwanted = await sift(undecided())
+  if (!unwanted) {
+    return ''
+  }
+  const found = await store(current, {overwrite: true}, unwanted)
   // Its folder could be gone
-  return found.done || saveAs(found)
+  return found.done || nameIt(unwanted, found)
 }
 
 async function open(name) {
@@ -2535,6 +2562,56 @@ function act(id, action) {
       status(e.message)
     }
   })
+}
+
+// Commands that draw a scene, for whatever they are pasted into. It is not known what that is, as it doesn't have to be
+// on this computer.
+
+const escaped = c => `\\u${(0x10000 + c.charCodeAt(0)).toString(16).slice(1)}`
+// Not everything passes on more than ASCII as it is
+const plain = (scene, indent) => JSON.stringify(scene, null, indent).replace(/[^\n -~]/g, escaped)
+const SHELLS = {
+  'Bash, Zsh': (command, scene) => `${command} <<'SCENE'\n${plain(scene, 2)}\nSCENE\n`,
+  PowerShell: (command, scene) => `@'\n${plain(scene, 2)}\n'@ | ${command}\n`,
+  'Command Prompt': (command, scene) => {
+    // It only takes a single line, where quotes can't be escaped, and some characters mean something even in quotes
+    const text = plain(scene).replace(/\\["\\]|[%!^&|<>]/g, c => escaped(c.at(-1)))
+    const line = `echo ${text} | ${command}\n`
+    if (line.length > 8000) {
+      throw new Error('This scene is too long for Command Prompt, but PowerShell can take it')
+    }
+    return line
+  }
+}
+
+function offerCommands() {
+  const menu = $('shells')
+  for (const [name, write] of Object.entries(SHELLS)) {
+    const button = element('button', {type: 'button', textContent: name})
+    button.onclick = async () => {
+      menu.hidePopover()
+      try {
+        // What is in the box counts, even if it is not applied
+        const scene = JSON.parse($('json').value)
+        // It is not installed anywhere, so this is for the folder that it is in
+        await navigator.clipboard.writeText(write(`node src/cli.js render - -o ${fileName()}.png`, scene))
+        notice(`Copied a command for ${name}`)
+      } catch (e) {
+        status(e.message)
+      }
+    }
+    menu.append(button)
+  }
+  menu.addEventListener('beforetoggle', () => {
+    // Usually above, as there is little below
+    const {left, top, bottom} = $('copy').getBoundingClientRect()
+    const above = top > 200
+    menu.style.left = `${left}px`
+    menu.style.top = above ? 'auto' : `${bottom + 4}px`
+    menu.style.bottom = above ? `${innerHeight - top + 4}px` : 'auto'
+  })
+  // It would stay where it is
+  $('panel').addEventListener('scroll', () => menu.hidePopover())
 }
 
 // What is about the screen, and not about the scene, is kept by the browser
@@ -2641,12 +2718,9 @@ const typing = () => typed.box === document.activeElement && typed.box.value !==
 
 function shortcuts() {
   // Do what everyone is used to
-  const apple = /Mac|iP/.test(navigator.platform)
-  const named = (key, shift) => apple ? `${shift ? '⇧' : ''}⌘${key}` : `Ctrl+${shift ? 'Shift+' : ''}${key}`
-  $('undo').title = `Undo (${named('Z')})`
-  $('redo').title = `Redo (${named('Z', true)})`
-  $('save-scene').title = named('S')
-  $('save-as').title = named('S', true)
+  $('undo').title = `Undo (${shortcut('Z')})`
+  $('redo').title = `Redo (${shortcut('Z', true)})`
+  $('save-as').title = `Save scene as… (${shortcut('S', true)})`
 
   const note = e => {
     typed = e.target.matches('input:is([type="text"], [type="number"])') ? {box: e.target, value: e.target.value} : {}
@@ -2755,13 +2829,7 @@ function setup() {
   act('save-image', saveImage)
   act('save-scene', () => current ? save() : saveAs())
   act('save-as', () => saveAs())
-  act('copy', async () => {
-    const text = JSON.stringify(state, null, 2)
-    await navigator.clipboard.writeText(
-      `colorjs-explorer render - -o ${fileName()}.png <<'SCENE'\n${text}\nSCENE\n`
-    )
-    return 'Copied a command that draws this scene'
-  })
+  offerCommands()
   interact()
 }
 

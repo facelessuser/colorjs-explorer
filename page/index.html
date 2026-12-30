@@ -44,6 +44,16 @@
       <div class="beside">
         <label for="open">Open</label>
         <div id="steps">
+          <button type="button" id="save-scene" class="icon" aria-label="Save scene">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5h8.75l2.25 2.25v8.75h-11zM5 2.5v3.5h5v-3.5M4.75 13.5v-4.5h6.5v4.5"/></svg>
+          </button>
+          <button type="button" id="save-as" class="icon" aria-label="Save scene as…">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 13.5h-4v-11h8.25l2.25 2.25v1.75M5 2.5v3h4.75v-3M8.5 13.5l.5-2.1 4-4 1.6 1.6-4 4z"/></svg>
+          </button>
+          <button type="button" id="save-image" class="icon" title="Save image" aria-label="Save image">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h12v10h-12zM2 11l3.5-3.5 3 3 2-2 3.5 3.5"/><circle cx="10.75" cy="5.75" r="1"/></svg>
+          </button>
+          <span class="gap"></span>
           <button type="button" id="undo" class="icon" aria-label="Undo" disabled>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3l-3 3 3 3M2.5 6h7a3.75 3.75 0 0 1 0 7.5H6"/></svg>
           </button>
@@ -106,14 +116,18 @@
     <details data-name="json">
       <summary>Scene as JSON</summary>
       <textarea id="json" rows="16" spellcheck="false" aria-label="Scene as JSON"></textarea>
-      <button type="button" id="apply">Apply JSON</button>
+      <div id="with-json">
+        <button type="button" id="apply" class="icon" title="Apply JSON" aria-label="Apply JSON">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.25 6.5a5.5 5.5 0 0 0-10-1.25M2.75 9.5a5.5 5.5 0 0 0 10 1.25M3 2.25v3.25h3.25M13 13.75v-3.25h-3.25"/></svg>
+        </button>
+        <button type="button" id="copy" class="icon" title="Copy command" aria-label="Copy command" popovertarget="shells">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.75 2.75h12.5v10.5h-12.5zM4.5 6l2.25 2-2.25 2M8.5 10.25h3"/></svg>
+        </button>
+        <div id="shells" popover aria-label="Copy command for">
+          <p>Copy command for</p>
+        </div>
+      </div>
     </details>
-    <section id="actions">
-      <button type="button" id="save-image">Save image</button>
-      <button type="button" id="save-scene">Save scene</button>
-      <button type="button" id="save-as" hidden>Save scene as…</button>
-      <button type="button" id="copy">Copy command</button>
-    </section>
     <footer>
       <img src="/logo.svg" alt="" width="32" height="32">
       <div id="version"></div>
@@ -125,14 +139,10 @@
       <label for="dialog-name" id="dialog-label">Name</label>
       <input type="text" id="dialog-name" autocomplete="off" autocapitalize="off" spellcheck="false">
       <p id="dialog-about"></p>
-      <label id="dialog-option" hidden>
-        <input type="checkbox" id="dialog-check" aria-labelledby="dialog-choice" aria-describedby="dialog-note">
-        <span id="dialog-choice"></span>
-        <span id="dialog-note"></span>
-      </label>
       <p id="dialog-problem" role="alert"></p>
       <div id="dialog-buttons">
         <button type="button" id="dialog-cancel">Cancel</button>
+        <button type="button" id="dialog-other" hidden></button>
         <button type="submit" id="dialog-submit"></button>
       </div>
     </form>

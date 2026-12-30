@@ -1689,6 +1689,51 @@ const TESTS = {
     same(errors(), [], 'errors')
   },
 
+  async 'copy a command'() {
+    // Everything that could mean something to what it is pasted into
+    const title = 'It\'s "100%" of $HOME `~` \\ \\" %PATH% !x! ^ & | < > é ° 😀\n\'@\nSCENE'
+    await show({})
+    $('json').value = JSON.stringify({...state(), title})
+    const copied = {}
+    let text = ''
+    const {clipboard} = navigator
+    Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: v => { text = v }}})
+    try {
+      const choose = async button => {
+        $('copy').click()
+        check($('shells').matches(':popover-open'), 'It should offer them')
+        text = ''
+        button.click()
+        await until(() => $('status').textContent, 'it says something')
+        check(!$('shells').matches(':popover-open'), 'It should be gone')
+      }
+      const buttons = [...$('shells').querySelectorAll('button')]
+      for (const button of buttons) {
+        await choose(button)
+        check(text.includes('node src/cli.js render - -o '), text)
+        copied[button.textContent] = text
+      }
+      same(Object.keys(copied), ['Bash, Zsh', 'PowerShell', 'Command Prompt'], 'shells')
+      // Those are tried by `window.test.js`, but not every computer has all of these shells
+      for (const command of Object.values(copied)) {
+        same(JSON.parse(command.slice(command.indexOf('{'), command.lastIndexOf('}') + 1)).title, title, 'title')
+        check(/^[\n -~]*$/.test(command), 'It should be nothing but ASCII')
+      }
+      check(/^echo [^\n%!^&<>]* \| [^\n|]*\n$/.test(copied['Command Prompt']), copied['Command Prompt'])
+      await post('/copied', {title, copied})
+      $('json').value = JSON.stringify({title: 'x'.repeat(9000)})
+      await choose(buttons[2])
+      same(text, '', 'one that is too long')
+      check($('status').textContent.includes('too long'), $('status').textContent)
+      $('json').value = '{'
+      await choose(buttons[0])
+      same(text, '', 'one that is not JSON')
+    } finally {
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: clipboard})
+    }
+    await show({})
+  },
+
   async 'save and open'() {
     const about = () => $('dialog-about').textContent
     const said = text => until(() => $('status').textContent.startsWith(text), `it says ${text}`)
@@ -1706,6 +1751,10 @@ const TESTS = {
     await until(() => !$('status').textContent, 'it stops saying so')
     check(!$('status').matches('.fading'), 'What comes next should be there right away')
     check(names().includes('first'), 'It should be listed')
+    // Icons have to say what they do, and to which file
+    const told = [...$('steps').querySelectorAll('button')].map(b => b.title.replace(/ \(.*\)$/, ''))
+    same(told, ['Save to first.json', 'Save scene as…', 'Save image', 'Undo', 'Redo'], 'what the buttons do')
+    check([...$('steps').querySelectorAll('button')].every(b => b.ariaLabel), 'They should have a name')
 
     set(control('Space'), 'srgb')
     await settle()
@@ -1833,23 +1882,48 @@ const TESTS = {
   },
 
   async 'leave out layers when saving'() {
-    careless = true
     const types = () => state().layers.map(l => l.type)
-    const option = () => !$('dialog-option').hidden
+    const question = () => $('dialog-name').hidden ? $('dialog-title').textContent : ''
+    const name = () => $('open').selectedOptions[0].text
+    const quiet = async () => {
+      await until(() => !$('dialog').open, 'it is gone')
+      await until(() => !$('status').textContent, 'it stops saying so')
+      await settle()
+    }
     const ask = async (id = 'save-as') => {
       await until(() => !$('dialog').open, 'nothing else is asked')
       $(id).click()
-      await until(asking, 'it asks for a name')
+      await until(asking, 'it asks')
     }
-    const finish = async name => {
-      fill(name)
+    const finish = async (file, id = '') => {
+      if (id) {
+        // What it is about comes before the name
+        $(id).click()
+        await until(() => asking() && !question(), 'it asks for a name')
+      }
+      fill(file)
       agree()
       await until(() => $('dialog-problem').textContent || !asking(), 'it is saved, or already there')
       if (asking()) {
         agree()
       }
-      await until(() => !$('dialog').open, 'it is gone')
-      await until(() => !$('status').textContent, 'it stops saying so')
+      await quiet()
+    }
+    const answer = async id => {
+      $(id).click()
+      await quiet()
+    }
+    const saves = async why => {
+      // Save it without being asked
+      $('status').textContent = ''
+      $('save-scene').click()
+      await until(() => asking() || $('status').textContent.startsWith('Saved'), 'it is saved')
+      check(!$('dialog').open, `It should not ask ${why}`)
+      await quiet()
+    }
+    const go = async view => {
+      set(control('View'), view)
+      await until(() => drawn().scene.view === view, `${view} is shown`)
       await settle()
     }
     const layers = [{type: 'gamut'}, {type: 'interpolate'}, {type: 'colors', visible: false}, {type: 'gamut-map'}]
@@ -1858,19 +1932,24 @@ const TESTS = {
     // Only if there is something to leave out
     await show({layers})
     await ask()
-    check(!option(), 'All of them are shown')
+    check(!question() && $('dialog-other').hidden, 'All of them are shown')
     $('dialog-cancel').click()
-    // If that is everything, it has to be asked for, which doesn't say anything about other scenes
+    // If that is everything, there would be nothing left, so that is not what is suggested
     await show({view: 'contrast', layers})
     await ask()
-    check(option() && !$('dialog-check').checked, 'It should not empty a scene by accident')
-    same($('dialog-choice').textContent, 'Leave out 3 layers not shown in this view', 'option for everything')
-    check($('dialog-note').textContent.startsWith('No layer is shown'), 'It should tell what that means')
-    await finish('full')
-    same(types(), all, 'layers that nobody wanted to lose')
+    same(question(), 'Keep 3 layers not shown in this view?', 'question about everything')
+    same([$('dialog-submit').textContent, $('dialog-other').textContent], ['Keep', 'Leave out'], 'what is suggested')
+    check($('dialog-about').textContent.startsWith('No layer is shown'), 'It should tell what that means')
+    await answer('dialog-cancel')
+    same(types(), all, 'layers without an answer')
     await ask()
-    $('dialog-check').click()
-    await finish('empty')
+    await finish('full', 'dialog-submit')
+    same(types(), all, 'layers that nobody wanted to lose')
+    await saves('about what was kept')
+    // Another file is something else
+    await ask()
+    check(question(), 'It should ask again for a copy')
+    await finish('empty', 'dialog-other')
     same(types(), ['colors'], 'layers that are left, as they are hidden')
     $('undo').click()
     await settle()
@@ -1878,39 +1957,80 @@ const TESTS = {
 
     await show({view: 'channels', layers})
     await ask()
-    check(option() && $('dialog-check').checked, 'It should offer to leave them out')
-    same($('dialog-choice').textContent, 'Leave out 2 layers not shown in this view', 'option')
-    await finish('lean')
+    same(question(), 'Keep 2 layers not shown in this view?', 'question')
+    same([$('dialog-submit').textContent, $('dialog-other').textContent], ['Leave out', 'Keep'], 'what is suggested')
+    await finish('lean', 'dialog-submit')
     // What was hidden on purpose stays
     same(types(), ['interpolate', 'colors'], 'layers that are left')
-    same($('open').selectedOptions[0].text, 'lean', 'there is nothing to save')
+    same(name(), 'lean', 'there is nothing to save')
     same(drawn().scene.layers.length, 2, 'layers that are drawn')
     $('undo').click()
     await settle()
-    same([types(), $('open').selectedOptions[0].text], [all, '● lean'], 'layers after undoing it')
+    same([types(), name()], [all, '● lean'], 'layers after undoing it')
 
-    // Saving it again doesn't ask, and keeps everything
-    $('save-scene').click()
-    await until(() => $('open').selectedOptions[0].text === 'lean', 'it is saved')
-    check(!$('dialog').open, 'It should not ask')
-    await until(() => !$('status').textContent, 'it stops saying so')
-    same(types(), all, 'layers after saving again')
+    // They are not in the file, so putting them there is something else
+    await ask('save-scene')
+    same($('dialog-title').textContent, 'Keep 2 layers not shown in this view?', 'question')
+    await answer('dialog-cancel')
+    same([types(), name()], [all, '● lean'], 'layers without an answer')
+    await ask('save-scene')
+    await answer('dialog-other')
+    same([types(), name()], [all, 'lean'], 'layers that were kept')
+    await saves('again')
 
-    // It remembers what someone wants
-    await ask()
-    $('dialog-check').click()
-    await finish('full')
-    same(types(), all, 'layers that were kept')
-    await ask()
-    check(option() && !$('dialog-check').checked, 'It should still be off')
-    $('dialog-check').click()
-    await finish('full')
-    same(types(), ['interpolate', 'colors'], 'layers without those')
-    await show({view: 'channels', layers})
-    await ask()
-    check($('dialog-check').checked, 'It should be on again')
-    $('dialog-cancel').click()
-    await until(() => !$('dialog').open, 'it is gone')
+    // Neither looking at something else, nor what a layer is like, makes a difference
+    await go('3d')
+    set(control('Thickness', 'layers'), 2)
+    await settle()
+    await go('channels')
+    await saves('about layers that were changed')
+    $('apply').click()
+    await settle()
+    await saves('about the same layers')
+
+    // One that is new does, even if another one is gone. Only that one is left out.
+    await go('3d')
+    document.querySelector('#layers .remove').click()
+    await settle()
+    await go('contrast')
+    set($('add'), 'contrast')
+    await settle()
+    await go('channels')
+    await ask('save-scene')
+    same($('dialog-title').textContent, 'Keep 1 layer not shown in this view?', 'question about a new layer')
+    await answer('dialog-submit')
+    same([types(), name()], [['interpolate', 'colors', 'gamut-map'], 'lean'], 'layers without the new one')
+
+    // So does another view
+    await go('contrast')
+    await go('channels')
+    await saves('after looking at another view')
+    await go('mapping')
+    await ask('save-scene')
+    await answer('dialog-submit')
+    same([types(), name()], [['interpolate', 'colors', 'gamut-map'], 'lean'], 'layers that were kept with another view')
+    await go('channels')
+    await ask('save-scene')
+    await answer('dialog-submit')
+    same(types(), ['interpolate', 'colors'], 'layers that are left with another view')
+
+    // A new scene has no file, so saving it asks about that first, and then for a name
+    careless = true
+    set($('open'), '')
+    await until(() => $('open').value === '' && state().title === '', 'a new scene is open')
+    await settle()
+    careless = false
+    const opacity = control('Opacity', 'layers')
+    set(opacity, 0.5)
+    await settle()
+    await go('mapping')
+    set($('add'), 'gamut-sweep')
+    await settle()
+    const {length} = types()
+    await ask('save-scene')
+    same(question(), `Keep ${length - 1} layers not shown in this view?`, 'question for a new scene')
+    await finish('full', 'dialog-submit')
+    same([types(), name()], [['gamut-sweep'], 'full'], 'layers of a new scene')
   },
 
   async 'undo and redo'() {

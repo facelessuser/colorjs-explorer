@@ -3,6 +3,7 @@
 // This needs a browser. Without one it is skipped, except where tests are automated, as nobody would notice there.
 
 import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
 import {readFile, readdir, mkdir, mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -62,10 +63,12 @@ class WindowServer extends Server {
   }
 
   async answer(path, body) {
-    if (path === '/progress' || path === '/results') {
+    if (['/progress', '/results', '/copied'].includes(path)) {
       const data = JSON.parse(body.toString())
       if (path === '/results') {
         this.results = data
+      } else if (path === '/copied') {
+        Object.assign(copied, data)
       } else {
         this.reached = data.name
         if (process.env.VERBOSE) {
@@ -105,6 +108,8 @@ const found = browserFor()
 const skip = found ? false : 'There is no browser to test with'
 const names = [...(await readFile(SCRIPT, 'utf-8')).matchAll(/^ {2}async '(.+?)'\(\)/gm)].map(m => m[1])
 const results = {}
+// Commands, and the title of the scene that is in them
+const copied = {}
 let [temp, folder] = ['', '']
 
 async function attempt(part, software) {
@@ -161,6 +166,46 @@ after(async () => {
 
 for (const name of [...names, 'prepare a reload', 'carry on after a reload']) {
   test(name, {skip}, () => assert.equal(results[name], ''))
+}
+
+const windows = process.platform === 'win32'
+const POWERSHELL = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File']
+const SHELLS = [
+  ['bash', 'Bash, Zsh', ['-c'], !windows],
+  ['zsh', 'Bash, Zsh', ['-c'], !windows],
+  ['pwsh', 'PowerShell', POWERSHELL, true],
+  ['powershell', 'PowerShell', POWERSHELL, windows],
+  ['cmd', 'Command Prompt', null, windows]
+]
+
+for (const [shell, label, start, usual] of SHELLS) {
+  const missing = () => !usual || spawnSync(shell, windows && !start ? ['/c', 'exit'] : ['-c', 'exit']).error
+  test(`command for ${shell}`, {skip: skip || (missing() ? `There is no ${shell}` : false)}, async () => {
+    // It only has to tell what it was given
+    const place = join(temp, `shell-${shell}`)
+    await mkdir(join(place, 'src'), {recursive: true})
+    await writeFile(join(place, 'src', 'cli.js'), `
+      import {readFileSync, writeFileSync} from 'node:fs'
+      const scene = JSON.parse(readFileSync(0, 'utf-8'))
+      writeFileSync('told.json', JSON.stringify({args: process.argv.slice(2), scene}))
+    `)
+    await writeFile(join(place, 'package.json'), '{"type": "module"}')
+    let command = copied.copied[label]
+    if (label === 'PowerShell') {
+      await writeFile(join(place, 'command.ps1'), command)
+      command = join(place, 'command.ps1')
+    }
+    const options = {cwd: place, encoding: 'utf-8', timeout: 60000}
+    const done = start ?
+      spawnSync(shell, [...start, command], options) :
+      spawnSync(command.trim(), {...options, shell: true})
+    assert.equal(done.status, 0, done.stderr)
+    const {args, scene} = JSON.parse(await readFile(join(place, 'told.json'), 'utf-8'))
+    assert.deepEqual(args.slice(0, 3), ['render', '-', '-o'])
+    assert.match(args[3], /\.png$/)
+    assert.equal(scene.title, copied.title)
+    assert(scene.layers)
+  })
 }
 
 test('files that were saved', {skip}, async () => {
