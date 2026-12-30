@@ -806,19 +806,23 @@ export class Flat {
     const {renderer} = this
     const {text, back} = THEMES[renderer.scene.theme]
     this.rings = []
-    this.drawAxes(renderer.pen(renderer.under, px))
+    const below = renderer.pen(renderer.under, px)
+    this.drawAxes(below)
     const pen = renderer.pen(renderer.over, px)
-    // What the rings of a wheel stand for would otherwise be underneath it
-    pen.font = `12px ${MONO}`
-    pen.textAlign = 'center'
-    pen.lineJoin = 'round'
-    pen.lineWidth = 3
-    pen.strokeStyle = gray(back)
-    pen.fillStyle = gray(text)
+    // What the rings of a wheel stand for
+    const front = renderer.scene.plane['axis-on-top'] ? pen : below
+    front.save()
+    front.font = `12px ${MONO}`
+    front.textAlign = 'center'
+    front.lineJoin = 'round'
+    front.lineWidth = 3
+    front.strokeStyle = gray(back)
+    front.fillStyle = gray(text)
     for (const label of this.rings) {
-      pen.strokeText(...label)
-      pen.fillText(...label)
+      front.strokeText(...label)
+      front.fillText(...label)
     }
+    front.restore()
     if (this.way.chart) {
       this.drawNotes(pen)
     }

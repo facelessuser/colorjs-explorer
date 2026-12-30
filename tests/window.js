@@ -1387,6 +1387,30 @@ const TESTS = {
     same([state().cut.at, state().cut.through], [40, ''], 'cut that no longer follows it')
   },
 
+  async 'have the axis of a wheel on top'() {
+    await show({view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}})
+    const name = 'Axis on top'
+    const image = id => $(id).toDataURL()
+    const [under, over] = ['under', 'over'].map(image)
+    same([has(name, 'cut'), control(name).checked], [true, false], 'option')
+    set(control(name), true)
+    await settle()
+    same(state().plane['axis-on-top'], true, 'plane')
+    check(image('under') !== under && image('over') !== over, 'It should have moved')
+    // It is only there if there are rings
+    control('Even').focus()
+    set(control('Even'), true)
+    await settle()
+    check(!has(name, 'cut'), 'An even wheel has none')
+    check(document.activeElement === control('Even'), 'It should still be in use')
+    set(control('Even'), false)
+    await settle()
+    check(has(name, 'cut'), 'It should be back')
+    set(control('Polar'), false)
+    await settle()
+    check(!has(name, 'cut'), 'It is not a wheel')
+  },
+
   async 'go to another space'() {
     await show({view: '2d', space: 'oklch', cut: {channel: 'h', at: 200}, plane: {x: [0, 0.1], y: [0, 1]}})
     set(control('Space'), 'oklab')

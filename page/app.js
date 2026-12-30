@@ -1446,6 +1446,8 @@ function buildCut() {
       const fields = [
         ...kind === 'polar' && hue ? ['opposite'] : [],
         ...kind === 'polar' && slices[cut.channel] === 2 ? ['polar', 'even'] : [],
+        // An even wheel has no rings
+        ...kind === 'polar' && slices[cut.channel] === 2 && plane.polar && !plane.even ? ['axis-on-top'] : [],
         'x',
         'y'
       ]
@@ -1453,10 +1455,16 @@ function buildCut() {
         if (name === 'polar') {
           // The axes are not the same anymore
           showAll()
+        }
+        if (['polar', 'even'].includes(name)) {
+          // What can be set depends on it, but what is in use stays where it is
+          const inputs = () => [...$('cut').querySelectorAll('input, select')]
+          const used = inputs().indexOf(document.activeElement)
           buildCut()
+          inputs()[used]?.focus()
         }
         moved()
-      }))
+      }, {'axis-on-top': 'Axis on top'}))
     } else {
       parts.push(element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip)
     }

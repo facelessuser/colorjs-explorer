@@ -46,6 +46,8 @@ export const PLANE = {
   polar: ['bool', true],
   opposite: ['bool', false],
   even: ['bool', false],
+  // Whether the values of a wheel's rings are on top of everything
+  'axis-on-top': ['bool', false],
   x: ['range', null],
   y: ['range', null],
   // Whether those ranges fill the plot, even if both axes would then no longer have the same scale
