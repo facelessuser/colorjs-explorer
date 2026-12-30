@@ -554,7 +554,7 @@ export class Spatial {
       paint(s.cap, {tint: tint(s), alpha: s.layer.opacity, write: true})
     }
     gl.disable(gl.POLYGON_OFFSET_FILL)
-    shown.forEach(s => paint(s.contour, {line: 1.5 * s.thick, tint: ink}))
+    shown.filter(s => s.layer.border).forEach(s => paint(s.contour, {line: 1.5 * s.thick, tint: ink}))
   }
 
   drawText(px) {

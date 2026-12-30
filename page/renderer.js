@@ -567,7 +567,6 @@ export class Renderer {
     // Decide how the units of the color space fit into the scene
 
     const {kind} = this.layout
-    let clipped = false
     const values = [[], [], [], []]
     for (const {model: {position}, topology} of shapes) {
       for (const i of topology.surface) {
@@ -576,24 +575,13 @@ export class Renderer {
         values[3].push(Math.hypot(p[0], p[1]))
       }
     }
-    // Some spaces shoot off toward infinity for a few colors, so don't let those shrink all the others to a speck
+    // Everything has to fit, even if it makes no sense, as otherwise nobody would see that it doesn't
     const bounds = (list, d) => {
       const plotted = points.map(p => d < 3 ? p[d] : Math.hypot(p[0], p[1]))
       let [min, max] = [Infinity, -Infinity]
-      if (list.length) {
-        const sorted = new Float32Array(list).sort()
-        const count = sorted.length
-        const [a, b] = [sorted[Math.floor(count * 0.02)], sorted[Math.floor(count * 0.98)]]
-        const span = b - a
-        ;[min, max] = [sorted[0], sorted[count - 1]]
-        if (a - min > span) {
-          min = a - span * 0.2
-          clipped = true
-        }
-        if (max - b > span) {
-          max = b + span * 0.2
-          clipped = true
-        }
+      for (const v of list) {
+        min = Math.min(min, v)
+        max = Math.max(max, v)
       }
       for (const v of plotted) {
         min = Math.min(min, v)
@@ -638,7 +626,7 @@ export class Renderer {
       const even = Math.min(...spans.map(s => flat / s))
       scale = [even, even, even]
     }
-    return {clipped, kind, lo, hi, steps, scale, mid: lo.map((v, d) => (v + hi[d]) / 2)}
+    return {kind, lo, hi, steps, scale, mid: lo.map((v, d) => (v + hi[d]) / 2)}
   }
 
   along(v, d) {
@@ -654,28 +642,9 @@ export class Renderer {
   }
 
   pose(position) {
-    // Place a solid in the scene, holding any stray points at its edge
-
-    const {fit} = this
-    const target = new Float32Array(position.length)
-    for (let i = 0; i < target.length; i++) {
-      target[i] = (position[i] - fit.mid[i % 3]) * fit.scale[i % 3]
-    }
-    if (fit.clipped) {
-      const half = fit.lo.map((v, d) => (fit.hi[d] - v) / 2 * fit.scale[d])
-      for (let i = 0; i < target.length; i += 3) {
-        target[i + 2] = clamp(target[i + 2], -half[2], half[2])
-        if (fit.kind === 'polar') {
-          const k = Math.min(1, half[0] / Math.max(1e-9, Math.hypot(target[i], target[i + 1])))
-          target[i] *= k
-          target[i + 1] *= k
-        } else {
-          target[i] = clamp(target[i], -half[0], half[0])
-          target[i + 1] = clamp(target[i + 1], -half[1], half[1])
-        }
-      }
-    }
-    return target
+    // Place a solid in the scene
+    const {mid, scale} = this.fit
+    return position.map((v, i) => (v - mid[i % 3]) * scale[i % 3])
   }
 
   // ---- Cutting ----

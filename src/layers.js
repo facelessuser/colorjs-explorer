@@ -338,6 +338,7 @@ Object.assign(LAYERS, {
     through: ['color', ''],
     opacity: ['unit', 1],
     color: ['shade', ''],
+    border: ['bool', true],
     within: ['choice', '', 'limits']
   }, {solid: true}),
   'colors': new Layer(plotColors, SOLID, {

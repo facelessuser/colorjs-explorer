@@ -195,8 +195,6 @@ const FADE = 400
 const BRIEF = 200
 const WORKING = 'Working…'
 
-// What there is to say about the drawing, which is there for as long as it is true
-let remark = ''
 let noticed = 0
 
 function status(text) {
@@ -215,14 +213,12 @@ function status(text) {
   noticed = setTimeout(() => {
     box.textContent = ''
     box.classList.remove('fading')
-    // Something that is still true may have been covered by it
-    status(remark)
   }, box.matches('.brief') ? BRIEF : FADE)
 }
 
 function notice(text) {
   // Say that something was done, which nobody needs to know for long
-  status(text || remark)
+  status(text)
   if (text) {
     noticed = setTimeout(() => status(''), NOTICE)
   }
@@ -1742,8 +1738,7 @@ async function refresh({animate = true, dragging = false} = {}) {
     $('scene').ariaLabel = renderer.is2D ?
       `${{'2d': 'Slice of a color space', cie: 'CIE diagram'}[state.view] || `Chart of ${state.view}`}. Use the arrow keys to move, plus and minus to zoom.` :
       '3D model. Use the arrow keys to rotate, plus and minus to zoom.'
-    remark = renderer.fit.clipped ? 'Some colors are too extreme to fit, so they are cut off.' : ''
-    status(remark)
+    status('')
     redraw()
   } catch (e) {
     if (id === latest) {

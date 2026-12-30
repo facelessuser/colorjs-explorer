@@ -48,7 +48,7 @@ What is shown is a scene, which is a small JSON file:
 | Layer | Views | What it shows |
 | --- | --- | --- |
 | `gamut` | 3D, 2D, CIE | All colors of a gamut, or of a brighter one with a `peak` luminance, such as in HDR |
-| `slice` | 3D | A slice through a gamut |
+| `slice` | 3D | A slice through a gamut, with or without a `border` |
 | `colors` | 3D, 2D, CIE | Colors, which can be connected |
 | `interpolate` | 3D, 2D, CIE, channels | What `range()` and `steps()` do |
 | `gamut-map` | 3D, 2D, CIE | Where `toGamut()` takes colors |

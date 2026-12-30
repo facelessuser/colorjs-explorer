@@ -277,6 +277,11 @@ test('a brighter gamut has more colors that are just as bright', () => {
   assert(outline({peak: 0}).error.includes('more than 0'))
 })
 
+test('slices can go without a border', () => {
+  const [on, off] = [{}, {border: false}].map(v => normalize({layers: [{type: 'slice', ...v}]}).layers[0].border)
+  assert.deepEqual([on, off], [true, false])
+})
+
 test('solids go down to black, or the darkest slice, which is at 0.002, would be cut open', () => {
   const [hues, , lights] = DETAIL.draft
   const options = {space: 'oklch', display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'draft', full: false}
@@ -292,4 +297,22 @@ test('solids go down to black, or the darkest slice, which is at 0.002, would be
     const i = (h * (across + 1) + across) * (up + 1) * 3
     assert.ok(Math.hypot(positions[i], positions[i + 1]) > 0, `hue ${h}`)
   }
+})
+
+test('only what is infinite is missing, no matter how large anything else is', () => {
+  const options = {
+    space: 'xyz-abs-d65',
+    gamut: 'srgb',
+    display: 'srgb',
+    fit: 'clip',
+    'fit-options': {},
+    detail: 'draft',
+    full: true
+  }
+  // This is brighter than anything, but still only light
+  const [positions] = sample({...options, peak: 1e7}, 0, 1)
+  assert(positions.every(Number.isFinite))
+  assert(positions.reduce((a, b) => Math.max(a, b)) > 5e6)
+  assert(sample({...options, peak: Infinity}, 0, 1)[0].some(Number.isNaN))
+  assert(!sample({...options, peak: Infinity}, 0, 1)[0].some(v => Math.abs(v) === Infinity))
 })

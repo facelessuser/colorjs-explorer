@@ -804,6 +804,23 @@ const TESTS = {
     same(drawn().scene.plane.x, null, 'range')
   },
 
+  async 'colors that are far away from others'() {
+    // Everything fits, no matter how few of them there are, and nothing is moved to where it isn't
+    const gamut = {type: 'gamut', gamut: 'prophoto'}
+    for (const layers of [[{type: 'gamut'}, gamut], [{type: 'gamut'}, {...gamut, type: 'slice', channel: 'h', at: 23}]]) {
+      await show({layers})
+      const {fit: {hi}, solids, slices} = drawn()
+      check(hi[0] > 1.4, `Chroma should go up to all that there is, not ${hi[0]}`)
+      const {position} = [...solids, ...slices].find(s => s.layer.gamut === 'prophoto')
+      let most = 0
+      for (let i = 0; i < position.length; i += 3) {
+        const [a, b] = drawn().fromScene(position.subarray(i, i + 3))
+        most = Math.max(most, Math.hypot(a, b))
+      }
+      near(most, 1.485, 'highest chroma', 0.02)
+    }
+  },
+
   async 'move a slice'() {
     await show({layers: [{type: 'slice', channel: 'l', at: 0.5}]})
     const range = document.querySelector('#layers .position input[type="range"]')

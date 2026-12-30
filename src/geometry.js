@@ -232,7 +232,8 @@ export function sample(options, start, stop) {
         color = fit(color, within, options.fit, options['fit-options'])
       }
       const found = point(color, options)
-      return found.every(v => Math.abs(v) < 1e6) ? found : nothing
+      // They become 32 bit floats, anything beyond what those can hold is as good as infinite
+      return found.every(v => Number.isFinite(Math.fround(v))) ? found : nothing
     } catch (e) {
       if (e instanceof RangeError) {
         return nothing
