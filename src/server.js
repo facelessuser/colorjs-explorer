@@ -15,7 +15,7 @@ import * as scenes from './scene.js'
 export const {version: VERSION} = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8'))
 // Belongs to whoever is using this, so unless they say otherwise, it is wherever they are working
 export const SCENES = 'scenes'
-const KINDS = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript'}
+const KINDS = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.svg': 'image/svg+xml'}
 const PAGE = Object.fromEntries([
   'index.html',
   'style.css',
@@ -28,7 +28,8 @@ const PAGE = Object.fromEntries([
   'picker.js',
   'dialog.js',
   'marquee.js',
-  'common.js'
+  'common.js',
+  'logo.svg'
 ].map(name => [name === 'index.html' ? '/' : `/${name}`, name]))
 // Large enough for an image of any size that is likely to be asked for
 const LIMIT = 512 * 1024 * 1024

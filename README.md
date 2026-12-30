@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="page/logo.svg" alt="Color.js Explorer logo" width="128">
+</p>
+
 # Color.js Explorer
 
 An environment to explore color spaces with [Color.js](https://github.com/color-js/color.js), and to regenerate what is

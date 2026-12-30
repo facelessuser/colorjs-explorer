@@ -617,10 +617,14 @@ button:disabled {
   gap: 8px;
 }
 
-#version {
+#panel footer {
   color: var(--muted);
   font-size: 12px;
   text-align: center;
+}
+
+#panel footer img {
+  filter: grayscale(1);
 }
 
 #fold {
