@@ -6,8 +6,10 @@ import {slice} from '/geometry.js'
 
 // How many numbers there are for a mark
 export const MARK_SIZE = 11
-// Directions in which the edge of a color wheel is measured
+// Directions that the edge of a color wheel is sorted by
 const BEARINGS = 1440
+// How much directions can be off by due to rounding
+const SLACK = 1e-5
 
 // Which wavelengths to name if there isn't room for all of them
 const RANK = [50, 20, 10, 5, 1]
@@ -142,33 +144,51 @@ export class Flat {
   }
 
   reach(bearing) {
-    // How far out the edge is in a direction
-    const at = ((bearing / TAU % 1) + 1) % 1 * BEARINGS
-    const i = Math.floor(at) % BEARINGS
-    return this.edge[i] + (this.edge[(i + 1) % BEARINGS] - this.edge[i]) * (at - Math.floor(at))
+    // How far out the edge is in a direction. It can turn around right at a corner, so leave some
+    // room for rounding there.
+    const to = ((bearing / TAU % 1) + 1) % 1 * TAU
+    const pieces = this.edge[Math.floor(to / TAU * BEARINGS) % BEARINGS]
+    let far = 0
+    for (const {start, turn, ax, ay, bx, by, high} of pieces) {
+      let t = to - start
+      t -= Math.round((t - turn / 2) / TAU) * TAU
+      if (t < -SLACK || t > turn + SLACK) {
+        continue
+      }
+      const a = start + clamp(t, 0, turn)
+      const [x, y, dx, dy] = [Math.cos(a), Math.sin(a), bx - ax, by - ay]
+      const across = x * dy - y * dx
+      // If it goes straight outward, it is its far end that counts
+      far = Math.max(far, turn < SLACK ? high : clamp((ax * dy - ay * dx) / across, 0, high))
+    }
+    // Pieces should not have anything between them, but if they do, those around it are close enough
+    return far || pieces.reduce((most, {high}) => Math.max(most, high), 0)
   }
 
   measureEdge(outline) {
-    // Find the edge in all directions, there being none if the middle isn't inside
+    // Sort what the edge is made of by direction, there being no edge if the middle isn't inside. It can go
+    // almost straight outward, so how far out it is can't be told from the directions next to one.
 
-    const edge = new Float64Array(BEARINGS)
+    this.edge = Array.from({length: BEARINGS}, () => [])
     const {fit} = this.renderer
     for (let i = 0; i < outline.length; i += 12) {
-      const [ax, ay, bx, by] = [0, 1, 6, 7].map(k => outline[i + k] / fit.scale[k % 6])
-      const a = Math.atan2(ay, ax)
-      let turn = Math.atan2(by, bx) - a
+      let [ax, ay, bx, by] = [0, 1, 6, 7].map(k => outline[i + k] / fit.scale[k % 6])
+      let turn = Math.atan2(by, bx) - Math.atan2(ay, ax)
       turn -= Math.round(turn / TAU) * TAU
-      const [from, to] = [a, a + turn].sort((x, y) => x - y).map(v => v / TAU * BEARINGS)
-      for (let n = Math.ceil(from - 1e-9); n <= to + 1e-9; n++) {
-        const [x, y] = [Math.cos(n / BEARINGS * TAU), Math.sin(n / BEARINGS * TAU)]
-        const [dx, dy] = [bx - ax, by - ay]
-        const across = x * dy - y * dx
-        const r = Math.abs(across) < 1e-15 ? Math.hypot(ax, ay) : (ax * dy - ay * dx) / across
-        const k = ((n % BEARINGS) + BEARINGS) % BEARINGS
-        edge[k] = Math.max(edge[k], Math.min(r, Math.max(Math.hypot(ax, ay), Math.hypot(bx, by))))
+      if (turn < 0) {
+        [ax, ay, bx, by, turn] = [bx, by, ax, ay, -turn]
+      }
+      const start = Math.atan2(ay, ax)
+      const high = Math.max(Math.hypot(ax, ay), Math.hypot(bx, by))
+      const piece = {start, turn, ax, ay, bx, by, high}
+      const [from, to] = [start - SLACK, start + turn + SLACK].map(v => Math.floor(v / TAU * BEARINGS))
+      for (let n = from; n <= to; n++) {
+        this.edge[((n % BEARINGS) + BEARINGS) % BEARINGS].push(piece)
       }
     }
-    return edge.every(v => v > 0) ? edge : null
+    if (!this.edge.every((_, n) => this.reach(n / BEARINGS * TAU) > 0)) {
+      this.edge = null
+    }
   }
 
   // ---- Preparing ----
@@ -192,7 +212,9 @@ export class Flat {
     if (this.way.even) {
       // The first one decides, all others are relative to it
       const first = pieces.find(p => p.solid === renderer.solids[0])
-      this.edge = first ? this.measureEdge(first.outline) : null
+      if (first) {
+        this.measureEdge(first.outline)
+      }
     }
     const {along, both} = this.way
     const seen = [[], []]

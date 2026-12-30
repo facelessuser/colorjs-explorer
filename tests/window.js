@@ -1411,6 +1411,21 @@ const TESTS = {
     check(!has(name, 'cut'), 'It is not a wheel')
   },
 
+  async 'an even wheel is round'() {
+    // Close to blue, the edge of this gamut goes almost straight outward, and hues even leave it and come back
+    const layers = [{type: 'gamut', gamut: 'rec2020'}]
+    const cut = {channel: 'l', at: 0.334}
+    await show({view: '2d', space: 'oklch', cut, plane: {even: true}, layers})
+    for (const at of [0.334, 0.3, 0.45, 0.7]) {
+      set(document.querySelector('#cut input[type="range"]'), at)
+      await settle()
+      const {fills: [{data}]} = drawn().sheet
+      const ends = Array.from({length: data.length / 6}, (_, i) => Math.hypot(data[i * 6], data[i * 6 + 1]))
+      // What it is filled with isn't made of the same pieces as its outline, but that is less than a pixel
+      near(ends.reduce((a, b) => Math.max(a, b)), 1, `how far out it goes at ${at}`, 5e-3)
+    }
+  },
+
   async 'go to another space'() {
     await show({view: '2d', space: 'oklch', cut: {channel: 'h', at: 200}, plane: {x: [0, 0.1], y: [0, 1]}})
     set(control('Space'), 'oklab')
