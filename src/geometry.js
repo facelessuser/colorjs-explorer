@@ -197,6 +197,16 @@ export function probe(space, position) {
 
 // ---- Solids ----
 
+function gather(hue) {
+  // Move a hue closer to the nearest corner of a cube, which is every 60 degrees, if it is no more than 15 away
+  //
+  // In spaces such as Oklab, surfaces can bend a lot right next to their edges, and more so for dark colors. What is
+  // halfway between two corners is a lot more even, and wires, which are 15 degrees apart, stay where they are.
+  const corner = Math.round(hue / 60) * 60
+  const away = Math.abs(hue - corner) / 15
+  return away >= 1 ? hue : corner + Math.sign(hue - corner) * 15 * away ** 1.5
+}
+
 function seed(gamut, h, r, l) {
   // Get the color at a position in a gamut's lattice, all positions being from 0 to 1
   const light = clamp(l, DARK, 1 - EPS)
@@ -206,7 +216,7 @@ function seed(gamut, h, r, l) {
     return make(gamut, [h * 360, r * channels[1].high, light * channels[2].high])
   }
   // Any cube shaped gamut can be walked with HSL
-  const rgb = diagrams.cube(h * 360, r, light)
+  const rgb = diagrams.cube(gather(h * 360), r, light)
   return make(gamut, isRGB(SPACES[gamut]) ? rgb : rgb.map((v, i) => lerp(channels[i].low, channels[i].high, v)))
 }
 

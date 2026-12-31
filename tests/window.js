@@ -1665,8 +1665,7 @@ const TESTS = {
       await settle()
       const {fills: [{data}]} = drawn().sheet
       const ends = Array.from({length: data.length / 6}, (_, i) => Math.hypot(data[i * 6], data[i * 6 + 1]))
-      // What it is filled with isn't made of the same pieces as its outline, but that is less than a pixel
-      near(ends.reduce((a, b) => Math.max(a, b)), 1, `how far out it goes at ${at}`, 5e-3)
+      near(ends.reduce((a, b) => Math.max(a, b)), 1, `how far out it goes at ${at}`, 1e-5)
     }
   },
 

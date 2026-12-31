@@ -266,6 +266,9 @@ export class Flat {
 
     this.fills = pieces.map(({solid, cap, outline}) => {
       const data = cap ? lay(cap, 3, false) : new Float32Array(0)
+      if (this.edge && solid === renderer.solids[0]) {
+        this.contain(data)
+      }
       return {
         solid,
         data,
@@ -290,6 +293,19 @@ export class Flat {
     // Names that are not at a mark may be past everything else, and are left out if they don't fit
     renderer.names.filter(n => n.middle).forEach(n => this.moved(n.set.data.slice(0, 3), 3, seen))
     this.measure(seen)
+  }
+
+  contain(data) {
+    // Keep what the edge belongs to inside of it. What it is filled with isn't made of the same pieces, so where the edge
+    // goes almost straight outward, it can stick out.
+    const {unrolled} = this.way
+    for (let i = 0; i < data.length; i += 6) {
+      const far = unrolled ? data[i + 1] : Math.hypot(data[i], data[i + 1])
+      if (far > 1) {
+        data[i] /= unrolled ? 1 : far
+        data[i + 1] /= far
+      }
+    }
   }
 
   spread(seen) {

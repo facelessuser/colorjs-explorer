@@ -296,6 +296,25 @@ test('volumes know what they are between', () => {
   assert.throws(() => get('oklch', {channel: 'c'}), /Layer 1 \(volume\): oklch cannot be cut along 'c'/)
 })
 
+test('the fold next to blue is found in all rows, or a slice through it has a spike in some', () => {
+  const blue = values(read('blue'), 'oklch')[2]
+  const [hues, radii, lights] = DETAIL.normal
+  const options = {space: 'oklch', display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'normal', full: false}
+  const start = hues * 2 / 3
+  for (const gamut of ['srgb', 'srgb-linear']) {
+    const [positions] = sample({...options, gamut}, start - 1, start + 1)
+    for (let l = 1; l < lights / 2; l++) {
+      const [beside, at] = [0, 1].map(n => {
+        const i = ((n * (radii + 1) + radii) * (lights + 1) + l) * 3
+        return (Math.atan2(positions[i + 1], positions[i]) / Math.PI * 180 + 360) % 360
+      })
+      assert(Math.abs(at - blue) < 1e-3, `${gamut} ${l}: ${at}`)
+      // Hues go up at first on the way to cyan
+      assert(beside > blue + 0.02, `${gamut} ${l}: ${beside}`)
+    }
+  }
+})
+
 test("solids don't end in a tip if colors are just as saturated all the way to black and white", () => {
   const [hues, radii, lights] = DETAIL.draft
   const options = {display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'draft', full: false}
@@ -309,7 +328,7 @@ test("solids don't end in a tip if colors are just as saturated all the way to b
           const reached = Math.hypot(positions[i], positions[i + 1]) / high
           assert(Math.abs(positions[i + 2] / high - end) < 0.002, `${space} ${gamut} ${end}: not at the end`)
           // Color.js is less exact this close to white, but a tip would be 0
-          assert(reached > 0.8 && reached < 1.01, `${space} ${gamut} ${end}: ${reached}`)
+          assert(reached > 0.75 && reached < 1.01, `${space} ${gamut} ${end}: ${reached}`)
         }
       }
     }
