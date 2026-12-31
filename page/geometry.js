@@ -326,15 +326,38 @@ function bundle(list, stride, faces) {
   return groups.get(list)
 }
 
-export function strike(targets, origin, direction, {cut = null, within = null} = {}) {
+export function seam(cap, [nx, ny, nz, nd]) {
+  // Get the line on which what fills in a cut meets another plane, or nothing if it doesn't
+  let [first, last, low, high] = [null, null, Infinity, -Infinity]
+  const side = i => cap[i] * nx + cap[i + 1] * ny + cap[i + 2] * nz - nd
+  for (let i = 0; i < cap.length; i += 18) {
+    for (const [a, b] of [[i, i + 6], [i + 6, i + 12], [i + 12, i]]) {
+      const [u, v] = [side(a), side(b)]
+      if (u > 0 !== v > 0) {
+        const at = AXES.map(d => cap[a + d] + (cap[b + d] - cap[a + d]) * u / (u - v))
+        // Only cuts through hue meet, and they do so upright
+        if (at[2] < low) {
+          [first, low] = [at, at[2]]
+        }
+        if (at[2] > high) {
+          [last, high] = [at, at[2]]
+        }
+      }
+    }
+  }
+  return first ? new Float32Array([...first, 0, 0, 0, ...last, 0, 0, 0]) : new Float32Array(0)
+}
+
+export function strike(targets, origin, direction, within = null) {
   // Find the closest place on any of the targets that a ray gets to, or any that is within a distance. Targets
   // have a list of numbers, how many there are for each corner, and if corners are shared, the faces they belong to.
+  // What is beyond any of the planes that they are clipped by is gone, or if it says so, what is beyond both of them.
 
   const [ox, oy, oz] = origin
   const [dx, dy, dz] = direction
   let best = null
   const test = (target, a, b, c) => {
-    const {list, clip} = target
+    const {list, clip = [], both = false} = target
     const [ax, ay, az] = [list[a], list[a + 1], list[a + 2]]
     const [ux, uy, uz] = [list[b] - ax, list[b + 1] - ay, list[b + 2] - az]
     const [vx, vy, vz] = [list[c] - ax, list[c + 1] - ay, list[c + 2] - az]
@@ -352,7 +375,8 @@ export function strike(targets, origin, direction, {cut = null, within = null} =
       return
     }
     const at = [ox + dx * t, oy + dy * t, oz + dz * t]
-    if (clip && cut && dot(cut, at) > cut[3]) {
+    const beyond = plane => dot(plane, at) > plane[3]
+    if (clip.length && (both ? clip.every(beyond) : clip.some(beyond))) {
       return
     }
     best = {t, at, corners: [a, b, c], weights: [1 - v - w, v, w], target}

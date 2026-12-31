@@ -92,7 +92,7 @@ export function normalize(scene) {
     }
     const where = `Layer ${i + 1} (${type})`
     const checked = check(where, without(layer, ['type']), {...COMMON, ...LAYERS[type].fields})
-    if (type === 'slice') {
+    if (['slice', 'volume'].includes(type)) {
       const cuts = Object.keys(LAYOUTS[space].cuts)
       // The first is across what goes up, such as lightness
       checked.channel ||= cuts[0]

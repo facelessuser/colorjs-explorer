@@ -21,6 +21,11 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
 // Every value that is fed to a shader is fed twice, where it was and where it will be. What a shader sees under the name
 // of the value is somewhere in between.
 
+// Leave out what is beyond any of two planes, or only what is beyond both of them
+const CLIP = `
+      bool beyond = dot(where, cut.xyz) > cut.w, past = dot(where, other.xyz) > other.w;
+      if (both > 0.0 ? beyond && past : beyond || past) discard;`
+
 const SOLID = {
   attributes: [['position', 3], ['color', 3]],
   vertex: `
@@ -35,12 +40,13 @@ const SOLID = {
     }`,
   fragment: `
     in vec3 where, paint;
-    uniform vec4 cut, tint;
+    uniform vec4 cut, other, tint;
+    uniform float both;
     uniform vec3 eye;
     uniform float alpha, shade, size;
     out vec4 result;
     void main() {
-      if (dot(where, cut.xyz) > cut.w) discard;
+      ${CLIP}
       if (size > 0.0 && length(gl_PointCoord - 0.5) > 0.5) discard;
       vec3 c = mix(paint, tint.rgb, tint.a);
       if (shade > 0.0) {
@@ -129,11 +135,12 @@ const LINE = {
   fragment: `
     in vec3 where, paint;
     flat in vec2 a, b;
-    uniform vec4 cut, tint;
+    uniform vec4 cut, other, tint;
+    uniform float both;
     uniform float alpha, width, round;
     out vec4 result;
     void main() {
-      if (dot(where, cut.xyz) > cut.w) discard;
+      ${CLIP}
       if (round > 0.0) {
         // Only the ends need to be made round, the sides are already straight, and are smoother if left alone
         vec2 ab = b - a;
@@ -439,7 +446,7 @@ export class Renderer {
         size: Math.abs(size)
       }
     })
-    // A slice is all that is shown of what it is cut out of
+    // A slice is all that is shown of what it is cut out of, and so is a volume
     const solids = shapes.filter(s => !s.at)
     const slices = shapes.filter(s => s.at)
     const lines = plots.flatMap((p, i) => p.lines.map((l, n) => {
@@ -674,6 +681,46 @@ export class Renderer {
     return [...n, this.along(this.level(d, at), d) * side]
   }
 
+  leaves(d, at, side) {
+    // Whether a cut across a channel is so close to the end that there is nothing to remove
+    const {lo, hi} = this.fit
+    const near = (hi[d] - lo[d]) * 0.002001
+    return at !== null && (side < 0 ? at <= lo[d] + near : at >= hi[d] - near)
+  }
+
+  opening() {
+    // The plane that solids are cut open at in 3D, if there is anything to remove
+    const {channel, at, flip} = this.scene.cut
+    const d = this.layout.cuts[channel]
+    return d >= 0 && this.leaves(d, at, flip ? -1 : 1) ? null : this.plane()
+  }
+
+  bounds({channel, range}) {
+    // The planes that a volume is in between of, and whether only what is beyond both of them is removed
+    const {fit, layout: {cuts, turn}} = this
+    const d = cuts[channel]
+    if (d === undefined) {
+      return {clip: [], both: false}
+    }
+    if (d >= 0) {
+      const [low, high] = range || [fit.lo[d], fit.mid[d]]
+      const ends = [[low, -1], [high, 1]].filter(([at, side]) => !this.leaves(d, at, side))
+      const clip = ends.map(([at, side]) => [...AXES.map(i => i === d ? side : 0), this.along(at, d) * side])
+      return {clip, both: false}
+    }
+    const [from, to] = range || [0, turn / 2]
+    const wide = (((to - from) % turn) + turn) % turn
+    if (Math.abs(to - from) >= turn || !wide) {
+      return {clip: [], both: false}
+    }
+    // A plane leaves the half that comes after its hue, or if it is flipped, the one before
+    const start = this.plane({channel, at: from, flip: false})
+    if (Math.abs(wide - turn / 2) < turn * 1e-6) {
+      return {clip: [start], both: false}
+    }
+    return {clip: [start, this.plane({channel, at: to, flip: true})], both: wide > turn / 2}
+  }
+
   level(d, at = this.scene.cut.at) {
     // Where a cut across a channel is, staying slightly inside so there is always something left
     const {fit} = this
@@ -681,11 +728,12 @@ export class Renderer {
     return clamp(at === null ? fit.mid[d] : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
-  slide(key, {channel, at}) {
-    // Move a slice, without having to get everything again
+  slide(key, {type, channel, at, range}) {
+    // Move a slice or volume, without having to get everything again
     const slice = this.slices.find(s => s.key === key)
-    if (slice && slice.at.channel === channel && slice.at.at !== at) {
-      slice.at = {...slice.at, at}
+    const to = type === 'volume' ? {channel, range} : {channel, at}
+    if (slice && slice.at.channel === channel && JSON.stringify(slice.at) !== JSON.stringify(to)) {
+      slice.at = to
     }
   }
 
@@ -948,7 +996,8 @@ export class Renderer {
     round = 0,
     tint = null,
     bold = 1,
-    clip = null,
+    clip = [],
+    both = false,
     write = alpha === 1,
     hidden = false
   } = {}) {
@@ -981,7 +1030,10 @@ export class Renderer {
     gl.uniform1f(u.round || null, round)
     gl.uniform1f(u.bold || null, bold)
     gl.uniform4fv(u.tint || null, tint || [0, 0, 0, 0])
-    gl.uniform4fv(u.cut || null, clip || [0, 0, 0, 1])
+    const [cut, other] = clip
+    gl.uniform4fv(u.cut || null, cut || [0, 0, 0, 1])
+    gl.uniform4fv(u.other || null, other || [0, 0, 0, 1])
+    gl.uniform1f(u.both || null, both ? 1 : 0)
     gl.depthMask(write && !hidden)
     gl.depthFunc(hidden ? gl.GREATER : gl.LEQUAL)
     gl.bindVertexArray(target.vao)

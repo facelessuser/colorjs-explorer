@@ -282,6 +282,44 @@ test('slices can go without a border', () => {
   assert.deepEqual([on, off], [true, false])
 })
 
+test('volumes know what they are between', () => {
+  const get = (space, options) => plot(normalize({space, layers: [{type: 'volume', ...options}]})).plots[0]
+  assert.deepEqual(get('oklch', {}).slice, {channel: 'l', range: null})
+  assert.deepEqual(get('oklch', {range: [0.2, 0.5]}).slice, {channel: 'l', range: [0.2, 0.5]})
+  // Only hues go around
+  assert.deepEqual(get('oklch', {channel: 'h', range: [330, 90]}).slice, {channel: 'h', range: [330, 90]})
+  assert.deepEqual(get('oklab', {channel: 'hue', range: [330, 90]}).slice.range, [330, 90])
+  assert(get('oklch', {range: [0.5, 0.2]}).error.includes('from the lowest to the highest value of l'))
+  for (const range of [[0.5, 0.5], [0.5], ['a', 1], 0.5]) {
+    assert.throws(() => get('oklch', {range}), /'range' should be null, or a list/)
+  }
+  assert.throws(() => get('oklch', {channel: 'c'}), /Layer 1 \(volume\): oklch cannot be cut along 'c'/)
+})
+
+test("solids don't end in a tip if colors are just as saturated all the way to black and white", () => {
+  const [hues, radii, lights] = DETAIL.draft
+  const options = {display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'draft', full: false}
+  const spaces = {'hsl': [100, 0, 1], 'hsluv': [100, 0, 1], 'okhsl': [1, 0, 1], 'hsv': [100, 0], 'oklch-srgb': [1, 1]}
+  for (const [space, [high, ...ends]] of Object.entries(spaces)) {
+    for (const gamut of ['srgb', 'srgb-linear']) {
+      const [positions] = sample({...options, space, gamut}, 0, hues)
+      for (const end of ends) {
+        for (let h = 0; h < hues; h++) {
+          const i = ((h * (radii + 1) + radii) * (lights + 1) + end * lights) * 3
+          const reached = Math.hypot(positions[i], positions[i + 1]) / high
+          assert(Math.abs(positions[i + 2] / high - end) < 0.002, `${space} ${gamut} ${end}: not at the end`)
+          // Color.js is less exact this close to white, but a tip would be 0
+          assert(reached > 0.8 && reached < 1.01, `${space} ${gamut} ${end}: ${reached}`)
+        }
+      }
+    }
+  }
+  // Everywhere else, that is where they do end
+  const [positions] = sample({...options, space: 'oklch', gamut: 'srgb'}, 0, 1)
+  const top = (radii * (lights + 1) + lights) * 3
+  assert(Math.hypot(positions[top], positions[top + 1]) < 0.001)
+})
+
 test('solids go down to black, or the darkest slice, which is at 0.002, would be cut open', () => {
   const [hues, , lights] = DETAIL.draft
   const options = {space: 'oklch', display: 'srgb', fit: 'clip', 'fit-options': {}, detail: 'draft', full: false}

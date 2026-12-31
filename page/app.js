@@ -272,7 +272,8 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
     scene.cut = {...cut, at: cut.through || cut.at === null ? at : cut.at}
   }
   if (scene === renderer.scene) {
-    layers.filter(l => l.type === 'slice' && !l.through).forEach(l => renderer.slide(identify(l), l))
+    const movable = layers.filter(l => l.type === 'volume' || (l.type === 'slice' && !l.through))
+    movable.forEach(l => renderer.slide(identify(l), l))
   }
 }
 
@@ -672,6 +673,13 @@ const parsed = {
     }
     return values
   }],
+  span: [v => v ? v.join('; ') : '', text => {
+    const values = split(text).map(Number)
+    if (values.length && !(values.length === 2 && values.every(Number.isFinite) && values[0] !== values[1])) {
+      throw new Error('That should be where it starts and where it ends, such as 0; 1')
+    }
+    return values.length ? values : null
+  }],
   options: [v => Object.keys(v).length ? JSON.stringify(v) : '', text => text.trim() ? JSON.parse(text) : {}]
 }
 
@@ -834,8 +842,10 @@ function widget(name, {kind, choices}, target, apply) {
   if (kind === 'shade') {
     return shade(value, info.traits[target.type].solid ? hints.color : 'automatic', apply)
   }
-  if (target.type === 'slice' && name === 'channel') {
-    const select = element('select', {}, ...Object.entries(info.spaces[state.space].cuts).map(crossing))
+  if (['slice', 'volume'].includes(target.type) && name === 'channel') {
+    const {cuts} = info.spaces[state.space]
+    const select = element('select', {}, ...target.type === 'slice' ?
+      Object.entries(cuts).map(crossing) : Object.keys(cuts).map(n => new Option(n, n)))
     select.value = value
     select.onchange = () => apply(select.value)
     return select
@@ -937,7 +947,7 @@ function widget(name, {kind, choices}, target, apply) {
   }
   const [write, read] = parsed[kind]
   const box = element('input', {type: 'text', value: write(value), spellcheck: false, autocomplete: 'off'})
-  const hint = target.type === 'interpolate' && name === 'range' ? '-0.5; 1.5' : hints[name]
+  const hint = name === 'range' && {interpolate: '-0.5; 1.5', volume: 'half of it'}[target.type] || hints[name]
   box.placeholder = hint || {colors: 'red; blue', options: '{"name": value}', numbers: 'none'}[kind] || ''
   box.onchange = event => {
     try {
@@ -1041,6 +1051,61 @@ function tie(layer, names, made) {
       layer.at = null
     } else if (name === 'at' && layer.at !== null) {
       layer.through = ''
+    }
+    fill()
+  }
+}
+
+function tieRange(layer, names, made) {
+  // Where a volume starts and ends can also be dragged
+
+  const place = names.indexOf('range') * 2 + 1
+  const box = made[place]
+  const ends = ['Start', 'End'].map(name => element('input', {type: 'range', ariaLabel: `${name} of the range`}))
+  const turns = () => info.spaces[state.space].cuts[layer.channel] < 0
+  const between = () => {
+    const [lo, hi] = cutRange(layer.channel)
+    return layer.range || [lo, (lo + hi) / 2]
+  }
+  const follow = () => {
+    const [lo, hi] = cutRange(layer.channel)
+    const values = between()
+    const step = Number(((hi - lo) / 500).toPrecision(2))
+    ends.forEach((range, i) => Object.assign(range, {min: lo, max: hi, step, value: values[i]}))
+  }
+  const fill = () => {
+    box.value = parsed.span[0](layer.range)
+    follow()
+  }
+  ends.forEach((range, i) => {
+    range.oninput = () => {
+      // Sliders only have so many steps, so the other end stays exactly what it was
+      const values = [...between()]
+      values[i] = Number(Number(range.value).toPrecision(4))
+      if (turns() ? values[0] === values[1] : values[0] >= values[1]) {
+        // One can't go past the other, unless it goes around
+        const step = Number(range.step)
+        const [lo, hi] = [Number(range.min), Number(range.max)]
+        values[1 - i] = clamp(values[1 - i], lo + step, hi - step)
+        values[i] = Number((values[1 - i] + (i ? step : -step)).toPrecision(4))
+        ends.forEach((end, n) => { end.value = values[n] })
+      }
+      layer.range = values
+      box.value = parsed.span[0](values)
+      if (renderer.slices.some(s => s.key === identify(layer))) {
+        moved()
+      } else {
+        // There was something wrong with it
+        refresh({animate: false, dragging: true})
+      }
+    }
+  })
+  made[place] = element('div', {className: 'span'}, box, ...ends)
+  sliders.push(follow)
+  fill()
+  return name => {
+    if (name === 'channel') {
+      layer.range = null
     }
     fill()
   }
@@ -1372,6 +1437,8 @@ function buildLayers() {
     })
     if (layer.type === 'slice' && names.length) {
       changed = tie(layer, names, made)
+    } else if (layer.type === 'volume' && names.length) {
+      changed = tieRange(layer, names, made)
     }
     box.append(
       element('header', {}, handle, visible, toggle, pencil, duplicate, remove),
@@ -1600,7 +1667,7 @@ function fillSlices(scene) {
     scene.cut.channel = Object.keys(info.spaces[scene.space].slices)[0]
   }
   // And one that is a layer is always across something
-  scene.layers.filter(l => l.type === 'slice' && !l.channel).forEach(l => {
+  scene.layers.filter(l => ['slice', 'volume'].includes(l.type) && !l.channel).forEach(l => {
     l.channel = Object.keys(info.spaces[scene.space].cuts)[0] || ''
   })
   return scene
@@ -1637,8 +1704,8 @@ function leaveSpace() {
   showCamera()
   state.cut.at = null
   showAll()
-  state.layers.filter(l => l.type === 'slice').forEach(l => {
-    l.at = null
+  state.layers.filter(l => ['slice', 'volume'].includes(l.type)).forEach(l => {
+    l[l.type === 'slice' ? 'at' : 'range'] = null
     if (!(l.channel in info.spaces[state.space].cuts)) {
       l.channel = ''
     }
@@ -1713,7 +1780,7 @@ async function refresh({animate = true, dragging = false} = {}) {
     if (id !== latest) {
       return
     }
-    // The camera, the cut, and slices can be moved while waiting
+    // The camera, the cut, slices, and volumes can be moved while waiting
     sync(ready.scene, ready.at)
     renderer.update(ready)
     sliders.forEach(follow => follow())

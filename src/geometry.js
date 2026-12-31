@@ -24,6 +24,9 @@ import {TAU, clamp, finite, lerp, memo, range, sum} from './util.js'
 
 // Hue and saturation are lost at the very ends of a solid, so stay a hair away from them
 const EPS = 1e-7
+// How far black and white have to be for a color to still have a saturation, the first one that is enough being used.
+// Any closer, and Color.js can take it for gray. How close that is depends on the space.
+const FAINT = [1e-5, 1e-4, 3e-4]
 // Spaces with a cube root make a lot out of very little light, so to get to their black, it has to be far closer to it.
 // Even closer, and Color.js takes some colors of sRGB for gray, but not others, which leaves notches.
 const DARK = 1e-10
@@ -211,6 +214,16 @@ function seed(gamut, h, r, l) {
 // far brighter than that of SDR already, which has to be brought down.
 const boost = memo((gamut, peak) => peak / SDR / luminance(seed(gamut, 0, 0, 1)))
 
+// Get whether there are colors that are as saturated as can be all the way to black, which is 0, or white, which is 1.
+// Everywhere else, they get less colorful on the way there.
+const saturated = memo((space, end) => {
+  const [near, far] = [1, 10].map(v => {
+    const [x, y] = place(seed('srgb', 0, 1, Math.abs(end - v * FAINT.at(-1))), space)
+    return Math.hypot(x, y)
+  })
+  return LAYOUTS[space].kind === 'polar' && near > far * 0.9
+}, 256)
+
 export function sample(options, start, stop) {
   // Sample a gamut's lattice for a range of hues, returning the positions and the colors
   //
@@ -222,7 +235,7 @@ export function sample(options, start, stop) {
   const {shell} = LAYOUTS[space]
   const nothing = Array(6).fill(NaN)
 
-  const resolve = (h, r, l) => {
+  const resolve = (h, r, l, faint = 0) => {
     try {
       let color = seed(gamut, h / hues, shell ? Math.max(r / radii, 1e-4) : r / radii, l / lights)
       if (more !== 1) {
@@ -232,6 +245,12 @@ export function sample(options, start, stop) {
         color = fit(color, within, options.fit, options['fit-options'])
       }
       const found = point(color, options)
+      const end = Math.round(l / lights)
+      const gray = !found[0] && !found[1]
+      if (r && gray && faint < FAINT.length && (faint || l === end * lights) && saturated(space, end)) {
+        // Otherwise, it would end in a tip
+        return resolve(h, r, Math.abs(end - FAINT[faint]) * lights, faint + 1)
+      }
       // They become 32 bit floats, anything beyond what those can hold is as good as infinite
       return found.every(v => Number.isFinite(Math.fround(v))) ? found : nothing
     } catch (e) {

@@ -19,7 +19,7 @@ import {WHITE_POINTS, brighten, encode, flatten, lift, region, wavelength} from 
 import {BEYOND, along, describePath, plotChannels, plotContrast, plotGamutSweep, spots} from './charts.js'
 import * as contours from './contours.js'
 import {Path, ease} from './curves.js'
-import {CHOICES, LAYERS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
+import {CHOICES, LAYERS, LAYOUTS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
 import {
   SDR,
   Surface,
@@ -97,6 +97,15 @@ function plotSlice(layer, scene) {
     tint: shade(layer, 'color', scene),
     slice: {channel, at: through ? reach(channel, through, scene.space) : layer.at}
   }
+}
+
+function plotVolume(layer, scene) {
+  // Volumes are cut out of a gamut as well, only that there is something left between two cuts
+  const {channel, range: span} = layer
+  if (span && span[0] > span[1] && LAYOUTS[scene.space].cuts[channel] >= 0) {
+    throw new SceneError(`'range' should go from the lowest to the highest value of ${channel}, only hues go around`)
+  }
+  return {tint: shade(layer, 'color', scene), slice: {channel, range: span}}
 }
 
 function plotColors(layer, scene) {
@@ -336,6 +345,15 @@ Object.assign(LAYERS, {
     channel: ['text', ''],
     at: ['number?', null],
     through: ['color', ''],
+    opacity: ['unit', 1],
+    color: ['shade', ''],
+    border: ['bool', true],
+    within: ['choice', '', 'limits']
+  }, {solid: true}),
+  'volume': new Layer(plotVolume, ['3d'], {
+    gamut: ['choice', 'srgb', 'gamuts'],
+    channel: ['text', ''],
+    range: ['span', null],
     opacity: ['unit', 1],
     color: ['shade', ''],
     border: ['bool', true],

@@ -237,6 +237,11 @@ const KINDS = {
     v => v === null || (listOf(v, isNumber) && v.length === 2 && v[0] < v[1]),
     'null, or a list with the lowest and the highest value'
   ],
+  // Hues can go past where they start over, so only what they are used for knows which way is up
+  'span': [
+    v => v === null || (listOf(v, isNumber) && v.length === 2 && v[0] !== v[1]),
+    'null, or a list with two different values'
+  ],
   'unit': [isUnit, 'a number from 0 to 1'],
   'unit?': [v => v === null || isUnit(v), 'a number from 0 to 1, or null'],
   'numbers': [v => listOf(v, isNumber), 'a list of numbers'],

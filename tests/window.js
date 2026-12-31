@@ -898,6 +898,56 @@ const TESTS = {
     near(drawn().slices[0].at.at, 0.628, 'lightness of red', 0.01)
   },
 
+  async 'change the range of a volume'() {
+    await show({layers: [{type: 'gamut', opacity: 0.2}, {type: 'volume', channel: 'l'}]})
+    const parts = () => [...document.querySelectorAll('#layers .span input')]
+    const pull = (i, value) => {
+      parts()[i].value = value
+      parts()[i].dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    const range = () => drawn().slices[0].at.range
+    same([state().layers[1].range, parts()[0].value], [null, ''], 'range to start with')
+    // What is cut open can be pointed at
+    const top = async lightness => {
+      await settle()
+      const [x, y] = drawn().view.project(drawn().toScene([0, 0, lightness]))
+      near(drawn().pick(x, y).point[2], lightness, 'lightness that is pointed at', 0.01)
+    }
+    await top(0.5)
+
+    pull(2, 0.7)
+    await until(() => range(), 'it is drawn')
+    same([range(), parts()[0].value], [[0, 0.7], '0; 0.7'], 'range that is drawn')
+    await top(0.7)
+    same(state().layers[1].range, [0, 0.7], 'range')
+    // One doesn't go past the other
+    pull(1, 0.9)
+    check(range()[0] < 0.7 && range()[1] === 0.7, `It should stop at the other one, not be ${range()}`)
+
+    // Unless they are hues, and those of another channel mean nothing
+    set(control('Channel', 'layers'), 'h')
+    await settle()
+    same(state().layers[1].range, null, 'range of another channel')
+    pull(1, 300)
+    await settle()
+    const [from, to] = state().layers[1].range
+    near(from, 300, 'first hue', 0.5)
+    near(to, 180, 'last hue', 0.5)
+    same(drawn().slices[0].both, true, 'whether it is more than half')
+    set(parts()[0], '20; 60')
+    await settle()
+    same(range(), [20, 60], 'range that was typed')
+    parts().slice(1)
+      .forEach((end, i) => near(Number(end.value), [20, 60][i], 'slider', 0.5))
+    // Steps of one slider make no difference for the other end
+    pull(1, 30)
+    await settle()
+    same(state().layers[1].range[1], 60, 'end that was not dragged')
+    set(control('Space'), 'oklab')
+    await settle()
+    same([state().layers[1].channel, state().layers[1].range], ['l', null], 'volume in another space')
+  },
+
   async 'hide and show the controls'() {
     await show({})
     const canvas = $('scene')

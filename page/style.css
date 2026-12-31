@@ -796,6 +796,11 @@ body.widening {
   align-items: center;
 }
 
+.span {
+  display: grid;
+  gap: 8px;
+}
+
 .shade {
   display: grid;
   gap: 6px;
