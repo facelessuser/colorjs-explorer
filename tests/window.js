@@ -223,6 +223,68 @@ const TESTS = {
     same(Number(control('Azimuth').value), camera.azimuth, 'number in the panel')
   },
 
+  async 'rotate by itself in 3D'() {
+    const play = $('spin')
+    const angle = () => drawn().scene.camera.azimuth
+    const box = () => Number(control('Azimuth').value)
+    const spins = async () => {
+      const before = angle()
+      await until(() => angle() !== before, 'it rotates')
+    }
+    // It starts close to where it goes from 0 to 360 degrees
+    await show({camera: {azimuth: 0.5, elevation: 20, distance: 5}})
+    play.click()
+    same([play.ariaPressed, play.title], ['true', 'Stop rotating'], 'button while it rotates')
+    await until(() => box() > 300 && box() < 359, 'it went past 0')
+    near(((angle() - box() + 540) % 360) - 180, 0, 'number in the panel', 0.0501)
+
+    // It waits for as long as someone holds on to it, and can still be dragged
+    point('pointerdown', 0, 0)
+    await frames()
+    const before = angle()
+    await wait(100)
+    same(angle(), before, 'angle while holding on to it')
+    point('pointermove', 100, 0)
+    await frames()
+    near(((before - angle() + 540) % 360) - 180, 45, 'dragged', 0.11)
+    point('pointerup', 100, 0)
+    await spins()
+    scroll(200)
+    await spins()
+
+    // It stays where it is, and nothing else changed
+    play.click()
+    const stopped = box()
+    await settle()
+    const {camera} = state()
+    same([play.ariaPressed, camera.azimuth, angle()], ['false', stopped, stopped], 'after it stopped')
+    same([camera.elevation, camera.roll], [20, 0], 'other angles')
+    // Undo goes to what was there before this scene, so rotating is not a change
+    const {title} = state()
+    $('undo').click()
+    await settle()
+    check(state().title !== title, 'There should be nothing else to undo')
+    $('redo').click()
+    await settle()
+    same(state().title, title, 'scene after redo')
+
+    // Others that stop it
+    play.click()
+    await spins()
+    $('home').click()
+    await settle()
+    same(play.ariaPressed, 'false', 'button after going back')
+    play.click()
+    await spins()
+    set(control('View'), '2d')
+    await until(() => drawn().is2D, 'it is flat')
+    await settle()
+    check(play.hidden, 'There is nothing to rotate')
+    set(control('View'), '3d')
+    await settle()
+    same([play.hidden, play.ariaPressed], [false, 'false'], 'button after coming back')
+  },
+
   async 'zoom and move with tools in 3D'() {
     const camera = {azimuth: 30, elevation: 20, distance: 4}
     await show({camera})

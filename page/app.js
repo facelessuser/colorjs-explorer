@@ -164,6 +164,14 @@ let state = null
 let results = []
 let latest = 0
 let dirty = false
+// The frame that was asked for to do so
+let awaited = 0
+// Whether it rotates by itself, when it last did, by how much it is ahead of the camera, which is rounded, and whether
+// someone is holding on to it
+let spinning = false
+let spun = 0
+let ahead = 0
+let held = false
 let busy = false
 let behind = false
 
@@ -254,7 +262,7 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
     return
   }
   const {camera, cut, plane, diagram, layers} = state
-  scene.camera = {...camera}
+  scene.camera = {...camera, azimuth: camera.azimuth + ahead}
   if (!alike(scene)) {
     return
   }
@@ -271,6 +279,8 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
 function paint() {
   // Draw right away
   dirty = false
+  cancelAnimationFrame(awaited)
+  spin()
   const view = $('view')
   const {moving} = renderer
   try {
@@ -279,7 +289,7 @@ function paint() {
     const px = Math.max(2, window.devicePixelRatio || 1) * larger
     renderer.draw(view.clientWidth / larger, view.clientHeight / larger, px)
     showTools()
-    if (renderer.moving) {
+    if (renderer.moving || spinning) {
       redraw()
     } else if (moving) {
       look()
@@ -296,7 +306,7 @@ function redraw() {
   clearTimeout(rest)
   if (!dirty) {
     dirty = true
-    requestAnimationFrame(() => {
+    awaited = requestAnimationFrame(() => {
       if (dirty) {
         paint()
       }
@@ -1763,9 +1773,11 @@ function showCamera() {
   }
 }
 
+const wrap = azimuth => Math.round((((azimuth % 360) + 360) % 360) * 10) / 10 % 360
+
 function turn(azimuth, elevation, roll = state.camera.roll) {
   const {camera} = state
-  camera.azimuth = Math.round((((azimuth % 360) + 360) % 360) * 10) / 10
+  camera.azimuth = wrap(azimuth)
   camera.elevation = Math.round(clamp(elevation, -90, 90) * 10) / 10
   // No tilt is 0, and it can go either way from there
   camera.roll = Math.round(((((roll + 180) % 360) + 360) % 360 - 180) * 10) / 10
@@ -1803,6 +1815,51 @@ function orbit(x, y, from = aim(state.camera)) {
   const {azimuth, elevation, roll} = angles(to)
   turn(azimuth, elevation, roll)
   return to
+}
+
+// How many degrees it rotates by itself in a second
+const SPIN = 20
+
+function spin() {
+  // Rotate by itself for as long as it took since the last frame, but not while someone is holding on to it
+
+  if (!spinning) {
+    return
+  }
+  if (renderer.is2D) {
+    stopSpinning()
+    return
+  }
+  const now = performance.now()
+  // Nothing is drawn while the window is hidden, and it should carry on from there
+  const time = Math.min(now - spun, 100) / 1000
+  spun = now
+  if (held || $('dialog').open) {
+    return
+  }
+  const {camera} = state
+  const exact = camera.azimuth + ahead - time * SPIN
+  camera.azimuth = wrap(exact)
+  // Without what rounding leaves out, it would not be smooth, or not move at all
+  ahead = (exact - camera.azimuth + 540) % 360 - 180
+  // Nobody could type if that changed all the time
+  if (!$('drawing').contains(document.activeElement)) {
+    showCamera()
+  }
+  // What is below the pointer is something else all the time
+  overlook()
+  sync()
+}
+
+function stopSpinning() {
+  // Stay where it is by now, which is only remembered once it stops
+  if (spinning) {
+    spinning = false
+    ahead = 0
+    showCamera()
+    remember()
+    redraw()
+  }
 }
 
 function faceCut() {
@@ -1884,6 +1941,10 @@ function showTools() {
     button.title = button.disabled ? 'A color wheel stays in the middle' :
       `Drag to ${does[name]}${name === tool ? ', click to turn it off' : name === other ? ' (or hold Shift)' : ''}`
   }
+  const play = $('spin')
+  play.hidden = flat
+  play.ariaPressed = String(spinning)
+  play.title = spinning ? 'Stop rotating' : 'Keep rotating'
   const lock = $('lock')
   lock.hidden = !flat
   lock.disabled = !frame || !tied
@@ -1904,6 +1965,7 @@ function goHome() {
       buildCut()
     }
   } else {
+    stopSpinning()
     Object.assign(state.camera, homeCamera())
     showCamera()
   }
@@ -1927,6 +1989,16 @@ function setupTools() {
   for (const button of $('tools').querySelectorAll('[data-tool]')) {
     button.onclick = pick
   }
+  $('spin').onclick = () => {
+    if (spinning) {
+      stopSpinning()
+    } else {
+      spinning = true
+      spun = performance.now()
+      redraw()
+    }
+    showTools()
+  }
   locked = kept(LOCKED) === 'yes'
   $('lock').onclick = () => {
     locked = $('lock').ariaPressed !== 'true'
@@ -1939,9 +2011,9 @@ function setupTools() {
     showTools()
   }
   $('home').onclick = goHome
-  const hold = held => {
-    if (shifted !== held) {
-      shifted = held
+  const hold = down => {
+    if (shifted !== down) {
+      shifted = down
       showTools()
     }
   }
@@ -2147,6 +2219,7 @@ function interact() {
   const stop = () => {
     last = null
     doing = ''
+    held = false
     fingers.clear()
     finger = null
     from = null
@@ -2174,6 +2247,7 @@ function interact() {
       return
     }
     finger = e.pointerId
+    held = true
     alone = true
     flat = renderer.is2D
     doing = dragged()
@@ -2339,6 +2413,8 @@ function download(blob, name) {
 async function saveImage() {
   // Ask where to save before creating anything, as browsers only allow asking right after a click
 
+  // This is what it should look like
+  stopSpinning()
   const create = async () => {
     const image = await renderer.image()
     redraw()

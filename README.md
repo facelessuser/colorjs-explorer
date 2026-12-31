@@ -71,6 +71,8 @@ replaces the scene with one from somewhere else, such as a gist or a file on Git
 
 To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
+In 3D, the play button keeps rotating the scene around the vertical axis, until it is used again.
+
 The house, or a double-click, goes back to how the scene was seen when it was opened or last saved.
 
 What is different from ColorAide Explorer, and what was left out, is in [NOTES.md](NOTES.md).

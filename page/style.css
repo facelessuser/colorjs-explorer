@@ -133,6 +133,11 @@ body {
   border-color: var(--line);
 }
 
+#spin[aria-pressed="false"] .pause,
+#spin[aria-pressed="true"] .play {
+  display: none;
+}
+
 /* Fingers need more room */
 @media (pointer: coarse) {
   #tools button {
