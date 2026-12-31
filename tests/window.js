@@ -849,7 +849,7 @@ const TESTS = {
     set(control('Space'), 'oklab')
     drag(40, 0)
     same(drawn().scene.space, 'oklch', 'space that is still drawn')
-    same(drawn().scene.cut, {channel: 'h', at: 90, through: '', flip: false}, 'cut that is still drawn')
+    same(drawn().scene.cut, {channel: 'h', at: 90, through: '', range: null, flip: false}, 'cut that is still drawn')
     same(drawn().scene.camera, {...drawn().scene.camera, azimuth: 17}, 'camera')
     await until(() => drawn().scene.space === 'oklab', 'the other space is shown')
     await settle()
@@ -906,7 +906,8 @@ const TESTS = {
       parts()[i].dispatchEvent(new Event('input', {bubbles: true}))
     }
     const range = () => drawn().slices[0].at.range
-    same([state().layers[1].range, parts()[0].value], [null, ''], 'range to start with')
+    const at = () => drawn().slices[0].at
+    same([state().layers[1].range, parts().length, has('Between', 'layers')], [null, 0, false], 'range to start with')
     // What is cut open can be pointed at
     const top = async lightness => {
       await settle()
@@ -915,8 +916,26 @@ const TESTS = {
     }
     await top(0.5)
 
+    // Without a range, it works like a slice, only that everything below is left as well
+    set(document.querySelector('#layers .position input[type="range"]'), 0.6)
+    same(at().at, 0.6, 'where it is drawn')
+    await top(0.6)
+    same(state().layers[1].at, 0.6, 'where it is cut')
+    set(control('Flip', 'layers'), true)
+    await until(() => at().flip, 'it is flipped')
+    await settle()
+    same(drawn().pick(...drawn().view.project(drawn().toScene([0, 0, 0.1]))), null, 'what is left below')
+    set(control('Flip', 'layers'), false)
+    set(control('Through', 'layers'), 'oklab(0.4 0 0)')
+    await until(() => !at().flip && Math.abs(at().at - 0.4) < 1e-3, 'it goes through a color')
+    await top(0.4)
+
+    // A range starts out as the same
+    control('Range', 'layers').focus()
+    set(control('Range', 'layers'), true)
+    await until(() => range(), 'it has a range')
+    same([range(), has('At', 'layers'), document.activeElement.checked], [[0, 0.4], false, true], 'range that was added')
     pull(2, 0.7)
-    await until(() => range(), 'it is drawn')
     same([range(), parts()[0].value], [[0, 0.7], '0; 0.7'], 'range that is drawn')
     await top(0.7)
     same(state().layers[1].range, [0, 0.7], 'range')
@@ -927,7 +946,7 @@ const TESTS = {
     // Unless they are hues, and those of another channel mean nothing
     set(control('Channel', 'layers'), 'h')
     await settle()
-    same(state().layers[1].range, null, 'range of another channel')
+    same(state().layers[1].range, [0, 180], 'range of another channel')
     pull(1, 300)
     await settle()
     const [from, to] = state().layers[1].range
@@ -943,6 +962,16 @@ const TESTS = {
     pull(1, 30)
     await settle()
     same(state().layers[1].range[1], 60, 'end that was not dragged')
+    // What is in between can be taken out instead
+    set(control('Flip', 'layers'), true)
+    await until(() => at().flip, 'the range is flipped')
+    same(drawn().slices[0].both, true, 'whether what is in between is gone')
+    // Without any values, it is cut once again
+    set(parts()[0], '')
+    await until(() => !range(), 'it has no range')
+    same([has('At', 'layers'), control('Range', 'layers').checked], [true, false], 'controls without a range')
+    set(control('Range', 'layers'), true)
+    await until(() => range(), 'it has a range again')
     set(control('Space'), 'oklab')
     await settle()
     same([state().layers[1].channel, state().layers[1].range], ['l', null], 'volume in another space')
@@ -1618,7 +1647,7 @@ const TESTS = {
     await settle()
     near(state().cut.at, 90, 'cut', 1)
     same(drawn().scene.cut, state().cut, 'cut that is drawn')
-    check(drawn().solids[0].capData?.length, 'It should be filled in')
+    check(drawn().solids[0].sides[0].capData?.length, 'It should be filled in')
     set(control('Flip'), true)
     await settle()
     same([state().cut.flip, drawn().scene.cut.flip], [true, true], 'flip')
@@ -1629,6 +1658,59 @@ const TESTS = {
     set(control('At'), 40)
     await settle()
     same([state().cut.at, state().cut.through], [40, ''], 'cut that no longer follows it')
+  },
+
+  async 'cut out a range'() {
+    await show({space: 'oklch', layers: [{type: 'gamut'}], cut: {channel: 'l', at: 0.6}})
+    const range = () => drawn().scene.cut.range
+    const ends = () => [...document.querySelectorAll('#cut .span input')]
+    const top = lightness => {
+      const [x, y] = drawn().view.project(drawn().toScene([0, 0, lightness]))
+      near(drawn().pick(x, y).point[2], lightness, 'lightness that is pointed at', 0.01)
+    }
+    set(control('Range'), true)
+    await settle()
+    // It starts out as what the cut left
+    same([range(), has('At')], [[0, 0.6], false], 'range to start with')
+    top(0.6)
+    const pull = (i, value) => {
+      ends()[i].value = value
+      ends()[i].dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    pull(2, 0.8)
+    pull(1, 0.3)
+    await settle()
+    same([range(), state().cut.range, ends()[0].value], [[0.3, 0.8], [0.3, 0.8], '0.3; 0.8'], 'range that was dragged')
+    top(0.8)
+    set(control('Flip'), true)
+    await settle()
+    same([drawn().stage.cut.both, state().cut.flip], [true, true], 'whether what is in between is gone')
+    // What makes no sense is not used
+    set(ends()[0], '0.8; 0.3')
+    same([state().cut.range, ends()[0].value], [[0.3, 0.8], '0.3; 0.8'], 'range that goes the wrong way')
+
+    // Hues go around, and another channel has a range of its own
+    set(control('Where'), 'h')
+    await settle()
+    same(range(), [0, 180], 'range of another channel')
+    set(ends()[0], '330; 90')
+    await settle()
+    same(range(), [330, 90], 'range that goes past where hues start over')
+    // In between of them is what is missing, which is what is looked at
+    near(state().camera.azimuth, 30, 'where it is seen from', 0.1)
+
+    // In 2D, there is only one slice
+    set(control('View'), '2d')
+    await until(() => drawn().scene.view === '2d', '2D is shown')
+    await settle()
+    same([has('Range'), has('At')], [false, true], 'controls in 2D')
+    set(control('View'), '3d')
+    await until(() => drawn().scene.view === '3d', '3D is shown')
+    await settle()
+    same(state().cut.range, [330, 90], 'range after going to 2D and back')
+    set(control('Range'), false)
+    await settle()
+    same([state().cut.range, has('At')], [null, true], 'cut without a range')
   },
 
   async 'have the axis of a wheel on top'() {

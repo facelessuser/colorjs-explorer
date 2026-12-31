@@ -40,7 +40,14 @@ export const CAMERA = {
   // How far away from there the camera looks, along every axis, in the same unit as the distance
   offset: ['numbers', []]
 }
-export const CUT = {channel: ['text', ''], at: ['number?', null], through: ['color', ''], flip: ['bool', false]}
+export const CUT = {
+  channel: ['text', ''],
+  at: ['number?', null],
+  through: ['color', ''],
+  // What is left in 3D, instead of only one side of a single cut
+  range: ['span', null],
+  flip: ['bool', false]
+}
 // How the cut is laid out when it is all there is to see
 export const PLANE = {
   polar: ['bool', true],

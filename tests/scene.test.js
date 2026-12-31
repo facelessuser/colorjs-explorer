@@ -46,6 +46,8 @@ test('what makes no sense is refused', () => {
     ["'offset' should be three numbers", {camera: {offset: [0, 1]}}],
     ["'offset' should be a list of numbers", {camera: {offset: ['a', 0, 0]}}],
     ['cannot be cut along', {cut: {channel: 'a'}}],
+    ["'range' should be null, or a list", {cut: {channel: 'l', range: [0.5, 0.5]}}],
+    ['from the lowest to the highest value of l', {cut: {channel: 'l', range: [0.5, 0.2]}}],
     ["'layers' should be a list", {layers: {}}],
     ["Layer 1: 'type' cannot be", {layers: [{type: 'nope'}]}],
     ["Layer 1: 'type' cannot be", {layers: [{type: 'constructor'}]}],
@@ -284,10 +286,13 @@ test('slices can go without a border', () => {
 
 test('volumes know what they are between', () => {
   const get = (space, options) => plot(normalize({space, layers: [{type: 'volume', ...options}]})).plots[0]
-  assert.deepEqual(get('oklch', {}).slice, {channel: 'l', range: null})
-  assert.deepEqual(get('oklch', {range: [0.2, 0.5]}).slice, {channel: 'l', range: [0.2, 0.5]})
+  assert.deepEqual(get('oklch', {}).slice, {channel: 'l', at: null, range: null, flip: false})
+  assert.deepEqual(get('oklch', {at: 0.3, flip: true}).slice, {channel: 'l', at: 0.3, range: null, flip: true})
+  assert(Math.abs(get('oklch', {through: 'blue'}).slice.at - 0.452) < 1e-3)
+  assert.deepEqual(normalize({cut: {channel: 'h', range: [330, 90]}}).cut.range, [330, 90])
+  assert.deepEqual(get('oklch', {range: [0.2, 0.5]}).slice.range, [0.2, 0.5])
   // Only hues go around
-  assert.deepEqual(get('oklch', {channel: 'h', range: [330, 90]}).slice, {channel: 'h', range: [330, 90]})
+  assert.deepEqual(get('oklch', {channel: 'h', range: [330, 90]}).slice.range, [330, 90])
   assert.deepEqual(get('oklab', {channel: 'hue', range: [330, 90]}).slice.range, [330, 90])
   assert(get('oklch', {range: [0.5, 0.2]}).error.includes('from the lowest to the highest value of l'))
   for (const range of [[0.5, 0.5], [0.5], ['a', 1], 0.5]) {

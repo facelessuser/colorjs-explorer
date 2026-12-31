@@ -688,27 +688,35 @@ export class Renderer {
     return at !== null && (side < 0 ? at <= lo[d] + near : at >= hi[d] - near)
   }
 
-  opening() {
-    // The plane that solids are cut open at in 3D, if there is anything to remove
-    const {channel, at, flip} = this.scene.cut
+  opening({channel, at, range, flip} = this.scene.cut) {
+    // The planes that something is cut open at in 3D, if there is anything to remove, the same way as `bounds`
     const d = this.layout.cuts[channel]
-    return d >= 0 && this.leaves(d, at, flip ? -1 : 1) ? null : this.plane()
-  }
-
-  bounds({channel, range}) {
-    // The planes that a volume is in between of, and whether only what is beyond both of them is removed
-    const {fit, layout: {cuts, turn}} = this
-    const d = cuts[channel]
     if (d === undefined) {
       return {clip: [], both: false}
     }
+    if (!range) {
+      return {clip: d >= 0 && this.leaves(d, at, flip ? -1 : 1) ? [] : [this.plane({channel, at, flip})], both: false}
+    }
+    const {clip, both} = this.bounds({channel, range})
+    if (!flip) {
+      return {clip, both}
+    }
+    // Everything else is left, which is nothing at all if that was everything
+    return clip.length ? {clip: clip.map(plane => plane.map(v => -v)), both: clip.length > 1 && !both} :
+      {clip: [[0, 0, 0, -1]], both: false}
+  }
+
+  bounds({channel, range}) {
+    // The planes that a range is in between of, and whether only what is beyond both of them is removed
+    const {cuts, turn} = this.layout
+    const d = cuts[channel]
     if (d >= 0) {
-      const [low, high] = range || [fit.lo[d], fit.mid[d]]
+      const [low, high] = range
       const ends = [[low, -1], [high, 1]].filter(([at, side]) => !this.leaves(d, at, side))
       const clip = ends.map(([at, side]) => [...AXES.map(i => i === d ? side : 0), this.along(at, d) * side])
       return {clip, both: false}
     }
-    const [from, to] = range || [0, turn / 2]
+    const [from, to] = range
     const wide = (((to - from) % turn) + turn) % turn
     if (Math.abs(to - from) >= turn || !wide) {
       return {clip: [], both: false}
@@ -728,10 +736,10 @@ export class Renderer {
     return clamp(at === null ? fit.mid[d] : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
-  slide(key, {type, channel, at, range}) {
+  slide(key, {type, channel, at, range, flip}) {
     // Move a slice or volume, without having to get everything again
     const slice = this.slices.find(s => s.key === key)
-    const to = type === 'volume' ? {channel, range} : {channel, at}
+    const to = type === 'volume' ? {channel, at, range, flip} : {channel, at}
     if (slice && slice.at.channel === channel && JSON.stringify(slice.at) !== JSON.stringify(to)) {
       slice.at = to
     }

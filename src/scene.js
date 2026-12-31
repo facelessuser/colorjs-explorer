@@ -74,6 +74,11 @@ export function normalize(scene) {
   if (cut.channel && !places.includes(cut.channel)) {
     throw new SceneError(`Cut: ${space} cannot be cut along '${cut.channel}', only: ${places.join(', ')}`)
   }
+  if (cut.range && cut.range[0] > cut.range[1] && (LAYOUTS[space].cuts[cut.channel] ?? -1) >= 0) {
+    throw new SceneError(
+      `Cut: 'range' should go from the lowest to the highest value of ${cut.channel}, only hues go around`
+    )
+  }
   if (view === '2d' && !cut.channel) {
     // There is always something to lay flat
     ;[cut.channel] = places

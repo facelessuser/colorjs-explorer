@@ -100,12 +100,15 @@ function plotSlice(layer, scene) {
 }
 
 function plotVolume(layer, scene) {
-  // Volumes are cut out of a gamut as well, only that there is something left between two cuts
-  const {channel, range: span} = layer
+  // Volumes are what a cut leaves of a gamut, which works the same way as the cut of the scene
+  const {channel, through, range: span, flip} = layer
   if (span && span[0] > span[1] && LAYOUTS[scene.space].cuts[channel] >= 0) {
     throw new SceneError(`'range' should go from the lowest to the highest value of ${channel}, only hues go around`)
   }
-  return {tint: shade(layer, 'color', scene), slice: {channel, range: span}}
+  return {
+    tint: shade(layer, 'color', scene),
+    slice: {channel, at: through ? reach(channel, through, scene.space) : layer.at, range: span, flip}
+  }
 }
 
 function plotColors(layer, scene) {
@@ -353,7 +356,10 @@ Object.assign(LAYERS, {
   'volume': new Layer(plotVolume, ['3d'], {
     gamut: ['choice', 'srgb', 'gamuts'],
     channel: ['text', ''],
+    at: ['number?', null],
+    through: ['color', ''],
     range: ['span', null],
+    flip: ['bool', false],
     opacity: ['unit', 1],
     color: ['shade', ''],
     border: ['bool', true],

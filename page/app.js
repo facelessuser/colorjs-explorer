@@ -272,7 +272,7 @@ function sync(scene = renderer.scene, at = scene?.cut.at) {
     scene.cut = {...cut, at: cut.through || cut.at === null ? at : cut.at}
   }
   if (scene === renderer.scene) {
-    const movable = layers.filter(l => l.type === 'volume' || (l.type === 'slice' && !l.through))
+    const movable = layers.filter(l => ['slice', 'volume'].includes(l.type) && (!l.through || l.range))
     movable.forEach(l => renderer.slide(identify(l), l))
   }
 }
@@ -844,8 +844,7 @@ function widget(name, {kind, choices}, target, apply) {
   }
   if (['slice', 'volume'].includes(target.type) && name === 'channel') {
     const {cuts} = info.spaces[state.space]
-    const select = element('select', {}, ...target.type === 'slice' ?
-      Object.entries(cuts).map(crossing) : Object.keys(cuts).map(n => new Option(n, n)))
+    const select = element('select', {}, ...Object.entries(cuts).map(crossing))
     select.value = value
     select.onchange = () => apply(select.value)
     return select
@@ -947,7 +946,7 @@ function widget(name, {kind, choices}, target, apply) {
   }
   const [write, read] = parsed[kind]
   const box = element('input', {type: 'text', value: write(value), spellcheck: false, autocomplete: 'off'})
-  const hint = name === 'range' && {interpolate: '-0.5; 1.5', volume: 'half of it'}[target.type] || hints[name]
+  const hint = name === 'range' && target.type === 'interpolate' ? '-0.5; 1.5' : hints[name]
   box.placeholder = hint || {colors: 'red; blue', options: '{"name": value}', numbers: 'none'}[kind] || ''
   box.onchange = event => {
     try {
@@ -1018,17 +1017,21 @@ const some = trait => state.layers.some(l => l.visible && info.traits[l.type][tr
 // What brings sliders up to date with what is shown
 let sliders = []
 
+function layerPosition(layer) {
+  // Where a slice or volume is cut. If that is up to a color, only what is drawn can tell.
+  return layer.at ?? (layer.through ? renderer.slices.find(s => s.key === identify(layer))?.at.at : null) ?? null
+}
+
 function tie(layer, names, made) {
-  // A slice is either at a position or goes through a color, so changing one lets go of the other
+  // A cut is either at a position or goes through a color, so changing one lets go of the other
 
   const [at, color] = ['at', 'through'].map(name => made[names.indexOf(name) * 2 + 1])
   const through = color.querySelector('input')
-  const range = element('input', {type: 'range', ariaLabel: 'Position of the slice'})
+  const range = element('input', {type: 'range', ariaLabel: `Position of the ${layer.type}`})
   const turns = () => info.spaces[state.space].cuts[layer.channel] < 0
   const follow = () => {
     const [lo, hi] = cutRange(layer.channel)
-    const found = renderer.slices.find(s => s.key === identify(layer))
-    const value = layer.at ?? (layer.through ? found?.at.at : null) ?? (turns() ? 0 : (lo + hi) / 2)
+    const value = layerPosition(layer) ?? (turns() ? 0 : (lo + hi) / 2)
     Object.assign(range, {min: lo, max: hi, step: Number(((hi - lo) / 500).toPrecision(2)), value})
   }
   const fill = () => {
@@ -1056,22 +1059,17 @@ function tie(layer, names, made) {
   }
 }
 
-function tieRange(layer, names, made) {
-  // Where a volume starts and ends can also be dragged
+function tieRange(layer, names, made, change = null) {
+  // Where a volume starts and ends can also be dragged, and so can what a cut leaves, which has its own way to `change`
 
   const place = names.indexOf('range') * 2 + 1
   const box = made[place]
   const ends = ['Start', 'End'].map(name => element('input', {type: 'range', ariaLabel: `${name} of the range`}))
   const turns = () => info.spaces[state.space].cuts[layer.channel] < 0
-  const between = () => {
-    const [lo, hi] = cutRange(layer.channel)
-    return layer.range || [lo, (lo + hi) / 2]
-  }
   const follow = () => {
     const [lo, hi] = cutRange(layer.channel)
-    const values = between()
     const step = Number(((hi - lo) / 500).toPrecision(2))
-    ends.forEach((range, i) => Object.assign(range, {min: lo, max: hi, step, value: values[i]}))
+    ends.forEach((range, i) => Object.assign(range, {min: lo, max: hi, step, value: layer.range[i]}))
   }
   const fill = () => {
     box.value = parsed.span[0](layer.range)
@@ -1080,7 +1078,7 @@ function tieRange(layer, names, made) {
   ends.forEach((range, i) => {
     range.oninput = () => {
       // Sliders only have so many steps, so the other end stays exactly what it was
-      const values = [...between()]
+      const values = [...layer.range]
       values[i] = Number(Number(range.value).toPrecision(4))
       if (turns() ? values[0] === values[1] : values[0] >= values[1]) {
         // One can't go past the other, unless it goes around
@@ -1092,7 +1090,9 @@ function tieRange(layer, names, made) {
       }
       layer.range = values
       box.value = parsed.span[0](values)
-      if (renderer.slices.some(s => s.key === identify(layer))) {
+      if (change) {
+        change()
+      } else if (renderer.slices.some(s => s.key === identify(layer))) {
         moved()
       } else {
         // There was something wrong with it
@@ -1101,14 +1101,30 @@ function tieRange(layer, names, made) {
     }
   })
   made[place] = element('div', {className: 'span'}, box, ...ends)
-  sliders.push(follow)
+  if (!change) {
+    sliders.push(follow)
+  }
   fill()
   return name => {
     if (name === 'channel') {
-      layer.range = null
+      Object.assign(layer, {at: null, range: openRange(layer.channel)})
     }
-    fill()
+    if (layer.range) {
+      fill()
+    }
   }
+}
+
+function ranging(layer, rebuild) {
+  // Create what turns the cut of a volume into two, and back
+  const box = element('input', {type: 'checkbox', checked: Boolean(layer.range), id: `field-${counter++}`})
+  box.onchange = () => {
+    // Where a single cut is stays what it was, for when it is needed again
+    layer.range = box.checked ? openRange(layer.channel, layerPosition(layer)) : null
+    rebuild()
+    refresh({animate: false})
+  }
+  return [element('label', {htmlFor: box.id, textContent: 'Range'}), box]
 }
 
 // Layers that only show their header, which is of no interest to anyone else, so it isn't a part of the scene
@@ -1420,25 +1436,32 @@ function buildLayers() {
     updates.push(update)
     const fields = info.layers[layer.type]
     const names = Object.keys(fields).filter(
-      name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire')
+      name => suits(`${layer.type}.${name}`) && (name !== 'face' || layer.style === 'wire') &&
+        // A volume is cut either once or twice
+        (layer.type !== 'volume' || !(layer.range ? ['at', 'through'] : ['range']).includes(name))
     )
+    const rebuild = () => {
+      // Which controls there are has changed, but only after the one in use, so that stays where it is
+      const inputs = () => [...$('layers').querySelectorAll('input, select')]
+      const used = inputs().indexOf(document.activeElement)
+      buildLayers()
+      inputs()[used]?.focus()
+    }
     let changed = null
     const made = controls(layer, fields, names, (name, dragging) => {
       changed?.(name)
       updateAll()
-      if (name === 'style') {
-        // Only wires can go without a face, which comes after the style, so what is in use stays where it is
-        const inputs = () => [...$('layers').querySelectorAll('input, select')]
-        const used = inputs().indexOf(document.activeElement)
-        buildLayers()
-        inputs()[used]?.focus()
+      if (name === 'style' || (layer.type === 'volume' && name === 'range' && !layer.range)) {
+        // Only wires can go without a face, and a volume without a range has a single cut
+        rebuild()
       }
       refresh({animate: !dragging, dragging})
-    })
+    }, layer.type === 'volume' ? {range: 'Between'} : {})
     if (layer.type === 'slice' && names.length) {
       changed = tie(layer, names, made)
     } else if (layer.type === 'volume' && names.length) {
-      changed = tieRange(layer, names, made)
+      changed = (layer.range ? tieRange : tie)(layer, names, made)
+      made.splice(names.indexOf('channel') * 2 + 2, 0, ...ranging(layer, rebuild))
     }
     box.append(
       element('header', {}, handle, visible, toggle, pencil, duplicate, remove),
@@ -1487,6 +1510,51 @@ function buildAxes() {
   $('cut').replaceChildren(...controls(state.plane, info.plane, stacked.includes(state.view) ? ['x'] : ['x', 'y'], moved))
 }
 
+function rangeCut() {
+  // Create what sets the range that a cut leaves
+
+  const {cut} = state
+  let before = cut.range
+  const drag = () => {
+    // Turn with what is taken away, so that it always stays in view. Each end only moves it half as far.
+    const {cuts, turn: whole} = info.spaces[state.space]
+    const by = cuts[cut.channel] < 0 ? cut.range.reduce((sum, v, i) => sum + v - before[i], 0) / 2 : 0
+    before = cut.range
+    turn(state.camera.azimuth + by / whole * 360, state.camera.elevation)
+  }
+  const made = controls(cut, info.cut, ['range'], () => {
+    if (!cut.range) {
+      // Without one, there is a single cut again
+      buildCut()
+      faceCut()
+      return
+    }
+    const [from, to] = cut.range
+    if (from > to && info.spaces[state.space].cuts[cut.channel] >= 0) {
+      cut.range = before
+      fill('range')
+      throw new Error('This should go from the lowest to the highest value, only hues go around')
+    }
+    before = cut.range
+    fill('range')
+    faceCut()
+  }, {range: 'Between'})
+  const fill = tieRange(cut, ['range'], made, drag)
+  return made
+}
+
+function openRange(channel = state.cut.channel, at = null) {
+  // A range that leaves the same as a single cut does
+  const {cuts, turn: whole} = info.spaces[state.space]
+  const short = v => Number(v.toPrecision(4))
+  if (cuts[channel] < 0) {
+    const from = at ?? 0
+    return [short(from), short(((from + whole / 2) % whole + whole) % whole || whole)]
+  }
+  const [lo, hi] = cutRange(channel)
+  return [short(lo), short(clamp(at ?? (lo + hi) / 2, lo + (hi - lo) / 500, hi))]
+}
+
 function buildCut() {
   if (state.view in info.charts) {
     buildAxes()
@@ -1514,6 +1582,7 @@ function buildCut() {
   select.onchange = () => {
     cut.channel = select.value
     cut.at = null
+    cut.range &&= flat || !cut.channel ? null : openRange()
     showAll()
     fillSlices(state)
     refresh()
@@ -1521,7 +1590,25 @@ function buildCut() {
     faceCut()
   }
   const parts = [element('label', {htmlFor: 'cut-channel', textContent: flat ? 'Hold' : 'Where'}), select]
-  if (cut.channel) {
+  const flip = element('input', {type: 'checkbox', checked: cut.flip, id: 'cut-flip'})
+  flip.onchange = () => {
+    cut.flip = flip.checked
+    faceCut()
+  }
+  if (cut.channel && !flat) {
+    const ranged = element('input', {type: 'checkbox', checked: Boolean(cut.range), id: 'cut-range'})
+    ranged.onchange = () => {
+      // Where a single cut is stays what it was, for when it is needed again, or in 2D
+      cut.range = ranged.checked ? openRange(cut.channel, cutPosition()) : null
+      buildCut()
+      $('cut-range').focus()
+      faceCut()
+    }
+    parts.push(element('label', {htmlFor: 'cut-range', textContent: 'Range'}), ranged)
+  }
+  if (cut.channel && !flat && cut.range) {
+    parts.push(...rangeCut(), element('label', {htmlFor: 'cut-flip', textContent: 'Flip'}), flip)
+  } else if (cut.channel) {
     const [lo, hi] = cutRange()
     const step = Number(((hi - lo) / 500).toPrecision(2))
     const hue = slices[cut.channel] < 0
@@ -1562,11 +1649,6 @@ function buildCut() {
         range.value = number.value
         move(Number(number.value))
       }
-    }
-    const flip = element('input', {type: 'checkbox', checked: cut.flip, id: 'cut-flip'})
-    flip.onchange = () => {
-      cut.flip = flip.checked
-      faceCut()
     }
     range.className = 'wide'
     const [label, color] = controls(cut, info.cut, ['through'], (_, dragging) => {
@@ -1702,10 +1784,10 @@ function leaveSpace() {
   // Values of one space mean nothing in another
   state.camera.offset = []
   showCamera()
-  state.cut.at = null
+  Object.assign(state.cut, {at: null, range: null})
   showAll()
   state.layers.filter(l => ['slice', 'volume'].includes(l.type)).forEach(l => {
-    l[l.type === 'slice' ? 'at' : 'range'] = null
+    Object.assign(l, {at: null, ...l.type === 'volume' && {range: null}})
     if (!(l.channel in info.spaces[state.space].cuts)) {
       l.channel = ''
     }
@@ -1735,7 +1817,7 @@ function build() {
       } else if (state.view === '3d') {
         if (uncut || !(state.cut.channel in info.spaces[state.space].cuts)) {
           // What was whole still is, and a tube cannot be cut out of a solid
-          Object.assign(state.cut, {channel: '', at: null, through: ''})
+          Object.assign(state.cut, {channel: '', at: null, through: '', range: null})
         }
         uncut = false
       }
@@ -1936,11 +2018,20 @@ function faceCut() {
     redraw()
     return
   }
-  const {channel, flip} = state.cut
+  const {channel, range, flip} = state.cut
   const at = cutPosition()
   if (channel) {
     const {cuts, turn: whole} = info.spaces[state.space]
     const d = cuts[channel]
+    if (range) {
+      // Look right at what is missing, or if it is above and below, or in between, from where both ends can be seen
+      const wide = ((range[1] - range[0]) % whole + whole) % whole
+      const middle = range[0] + wide / 2 + (flip ? 0 : whole / 2)
+      const [angle, up] = d < 0 ? [middle / whole * 360, 20] :
+        d === 2 ? [state.camera.azimuth, flip ? 15 : 35] : [d * 90 + (flip ? 65 : 30), 20]
+      turn(angle, up, 0)
+      return
+    }
     if (d === 2) {
       turn(state.camera.azimuth, Math.max(35, Math.abs(state.camera.elevation)) * (flip ? -1 : 1), 0)
       return

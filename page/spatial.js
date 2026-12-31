@@ -59,9 +59,8 @@ export class Spatial {
     this.buffers = []
     this.elements = new Map()
     this.built = false
-    // The plane that the scene is cut at, and that as a list, which is empty if it isn't
-    this.cut = null
-    this.clip = []
+    // The planes that the scene is cut at, if it is
+    this.cut = {clip: [], both: false}
   }
 
   reset() {
@@ -89,18 +88,18 @@ export class Spatial {
           this.elements.set(topology, renderer.elements(topology.faces))
         }
       }
+      for (const s of [...solids, ...slices]) {
+        // With a range, they are cut twice
+        s.sides = [0, 1].map(() => ({cap: this.buffer('solid'), contour: this.buffer('line')}))
+        s.seam = this.buffer('line')
+      }
       for (const s of solids) {
         const {was, topology} = s
         const wire = (p, c) => s.layer.style === 'wire' ? segments(topology.wire, p, c) : new Float32Array(0)
         s.mesh = this.buffer('solid', weave(s.position, s.color), was && weave(was.position, was.color))
         s.wire = this.buffer('line', wire(s.position, s.color), was && wire(was.position, was.color))
-        s.cap = this.buffer('solid')
-        s.contour = this.buffer('line')
       }
       for (const s of slices) {
-        // Volumes are cut twice
-        s.sides = [0, 1].map(() => ({cap: this.buffer('solid'), contour: this.buffer('line')}))
-        s.seam = this.buffer('line')
         s.mesh = isVolume(s) ? this.buffer('solid', weave(s.position, s.color)) : null
       }
       lines.forEach(l => { l.buffer = this.buffer('line', l.data, l.was) })
@@ -111,7 +110,9 @@ export class Spatial {
       // Slices can be moved, without having to get everything again
       if (s.opened !== s.at) {
         s.opened = s.at
-        this.carve(s)
+        this.carve(s, isVolume(s) ? renderer.opening(s.at) : {clip: [renderer.plane(s.at)], both: false})
+        const [{plane, capData}] = s.sides
+        s.center = center(plane && capData)
       }
     }
   }
@@ -121,7 +122,7 @@ export class Spatial {
     [...this.buffers, this.marks].forEach(b => this.renderer.still(b))
   }
 
-  open(solid, cut, side = solid) {
+  open(solid, cut, side) {
     // Close a solid where it has been cut, and outline it
     const {cap, outline} = slice(solid, cut, faced(solid.layer))
     if (cap) {
@@ -131,10 +132,8 @@ export class Spatial {
     this.renderer.upload(side.contour, outline)
   }
 
-  carve(s) {
-    // Cut out a slice, or both sides of a volume
-    const {renderer} = this
-    const {clip, both} = isVolume(s) ? renderer.bounds(s.at) : {clip: [renderer.plane(s.at)], both: false}
+  carve(s, {clip, both}) {
+    // Close something at every plane that it is cut at
     Object.assign(s, {clip, both})
     s.sides.forEach((side, i) => {
       const [plane, other] = [clip[i], clip[1 - i]]
@@ -150,15 +149,14 @@ export class Spatial {
     })
     const [first] = s.sides
     s.shown = s.sides.filter(side => side.plane)
-    const meets = clip.length > 1 && renderer.layout.cuts[s.at.channel] < 0 && first.capData
-    renderer.upload(s.seam, meets ? seam(first.capData, clip[1]) : new Float32Array(0))
-    s.center = center(first.plane && first.capData)
+    // Only those through hue meet
+    const meets = clip.length > 1 && first.capData && Math.abs(clip[0][0] * clip[1][1] - clip[0][1] * clip[1][0]) > 1e-9
+    this.renderer.upload(s.seam, meets ? seam(first.capData, clip[1]) : new Float32Array(0))
   }
 
   prepare(width, height) {
     this.build()
     this.cut = this.renderer.opening()
-    this.clip = this.cut ? [this.cut] : []
     this.look(width, height)
   }
 
@@ -447,7 +445,7 @@ export class Spatial {
   // ---- Drawing ----
 
   drawShapes() {
-    const {renderer, renderer: {gl, scene}, cut, clip} = this
+    const {renderer, renderer: {gl, scene}, cut} = this
     const {text} = THEMES[scene.theme]
     const ink = [text, text, text, 1]
     // Lines have the colors that they go through, unless they stand for something else
@@ -462,16 +460,16 @@ export class Spatial {
     const shade = scene.shading ? 1 : 0
     const tint = s => s.tint ? [...s.tint, 1] : null
     const fill = (s, look) => paint(
-      s.mesh, {elements: this.elements.get(s.topology), tint: tint(s), clip, ...look}
+      s.mesh, {elements: this.elements.get(s.topology), tint: tint(s), ...cut, ...look}
     )
 
     opaque.forEach(s => fill(s, {shade}))
     clouds.filter(s => s.layer.opacity === 1).forEach(
-      s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s), clip})
+      s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s), ...cut})
     )
 
-    if (cut) {
-      const key = cut.join()
+    if (cut.clip.length) {
+      const key = JSON.stringify(cut)
       gl.enable(gl.POLYGON_OFFSET_FILL)
       renderer.bySize.forEach((s, i) => {
         // It takes too long to fill in a solid for every frame, so wait until it stops
@@ -480,18 +478,21 @@ export class Spatial {
         }
         if (s.cutKey !== key) {
           s.cutKey = key
-          this.open(s, cut)
+          this.carve(s, cut)
         }
-        // Every cut is on the same plane, so stack them with the smallest on top
+        // All of them are cut at the same planes, so stack them with the smallest on top
         gl.polygonOffset(-i, -i * 2)
-        paint(s.cap, {tint: tint(s), alpha: s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2, write: true})
+        const alpha = s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2
+        s.shown.forEach(side => paint(side.cap, {tint: tint(s), alpha, clip: side.clip, write: true}))
       })
       gl.disable(gl.POLYGON_OFFSET_FILL)
       // The face of a solid is enough when it is the only one, but wires don't have a face
       const outlined = renderer.solids.length > 1 ? ['solid', 'wire'] : ['wire']
-      renderer.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(
-        s => paint(s.contour, {line: 1.5 * s.thick, tint: ink})
-      )
+      renderer.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(s => {
+        const look = {line: 1.5 * s.thick, tint: ink}
+        s.shown.forEach(side => paint(side.contour, {...look, clip: side.clip}))
+        paint(s.seam, look)
+      })
     }
 
     const volumes = renderer.slices.filter(s => isVolume(s) && !s.waits)
@@ -534,7 +535,7 @@ export class Spatial {
     gl.disable(gl.CULL_FACE)
 
     for (const s of wires) {
-      const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35], clip}
+      const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35], ...cut}
       if (scene.xray) {
         paint(s.wire, {...look, alpha: 0.12 * s.layer.opacity, hidden: true})
       }
@@ -565,7 +566,7 @@ export class Spatial {
     const {gl} = this.renderer
     for (const s of clouds) {
       // There are so many points that all of them together would still be solid, so only have those in front
-      const look = {mode: gl.POINTS, size: 2.6, tint: tint(s), alpha: s.layer.opacity, clip: this.clip}
+      const look = {mode: gl.POINTS, size: 2.6, tint: tint(s), alpha: s.layer.opacity, ...this.cut}
       gl.colorMask(false, false, false, false)
       paint(s.mesh, {...look, write: true})
       gl.colorMask(true, true, true, true)
@@ -679,10 +680,10 @@ export class Spatial {
       }
       // Only the cut of a wire can have a face
       if (s.layer.style === 'solid') {
-        mesh(s, cut ? [cut] : [])
+        mesh(s, cut.clip, cut.both)
       }
-      if (cut && s.capData) {
-        face(s)
+      if (cut.clip.length) {
+        s.shown?.filter(side => side.capData).forEach(face)
       }
     }
     for (const s of slices.filter(o => !o.waits && o.layer.opacity === 1 && o.sides)) {
