@@ -290,6 +290,7 @@ test('volumes know what they are between', () => {
   assert.deepEqual(get('oklch', {at: 0.3, flip: true}).slice, {channel: 'l', at: 0.3, range: null, flip: true})
   assert(Math.abs(get('oklch', {through: 'blue'}).slice.at - 0.452) < 1e-3)
   assert.deepEqual(normalize({cut: {channel: 'h', range: [330, 90]}}).cut.range, [330, 90])
+  assert.equal(normalize({}).cut.all, false)
   assert.deepEqual(get('oklch', {range: [0.2, 0.5]}).slice.range, [0.2, 0.5])
   // Only hues go around
   assert.deepEqual(get('oklch', {channel: 'h', range: [330, 90]}).slice.range, [330, 90])

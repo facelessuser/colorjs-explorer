@@ -430,6 +430,20 @@ button:disabled {
   text-align: right;
 }
 
+#new {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* There is nothing below the last one */
+#layers:has(+ #away[hidden]) .layer:last-child,
+#away:not([hidden]) {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
 .layer {
   margin-bottom: 14px;
   padding-bottom: 14px;
@@ -535,12 +549,6 @@ button:disabled {
 }
 
 /* Layers that can't be shown in this view */
-#away:not([hidden]) {
-  margin-bottom: 14px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--line);
-}
-
 #away header {
   display: flex;
   gap: 8px;

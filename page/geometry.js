@@ -348,6 +348,23 @@ export function seam(cap, [nx, ny, nz, nd]) {
   return first ? new Float32Array([...first, 0, 0, 0, ...last, 0, 0, 0]) : new Float32Array(0)
 }
 
+export function crossing(cap, [nx, ny, nz, nd]) {
+  // Get the segments on which what fills in a cut goes through another plane
+  const data = []
+  const side = i => cap[i] * nx + cap[i + 1] * ny + cap[i + 2] * nz - nd
+  for (let i = 0; i < cap.length; i += 18) {
+    const ends = [[i, i + 6], [i + 6, i + 12], [i + 12, i]].flatMap(([a, b]) => {
+      const [u, v] = [side(a), side(b)]
+      return u > 0 === v > 0 ? [] : [AXES.map(d => cap[a + d] + (cap[b + d] - cap[a + d]) * u / (u - v))]
+    })
+    ends.forEach(p => data.push(...p, 0, 0, 0))
+  }
+  return new Float32Array(data)
+}
+
+// How close to the cut of the scene something with a cut of its own is still on it
+export const NEAR = 1e-4
+
 export function strike(targets, origin, direction, within = null) {
   // Find the closest place on any of the targets that a ray gets to, or any that is within a distance. Targets
   // have a list of numbers, how many there are for each corner, and if corners are shared, the faces they belong to.
@@ -357,7 +374,7 @@ export function strike(targets, origin, direction, within = null) {
   const [dx, dy, dz] = direction
   let best = null
   const test = (target, a, b, c) => {
-    const {list, clip = [], both = false} = target
+    const {list, clip = [], both = false, also = null} = target
     const [ax, ay, az] = [list[a], list[a + 1], list[a + 2]]
     const [ux, uy, uz] = [list[b] - ax, list[b + 1] - ay, list[b + 2] - az]
     const [vx, vy, vz] = [list[c] - ax, list[c + 1] - ay, list[c + 2] - az]
@@ -377,6 +394,10 @@ export function strike(targets, origin, direction, within = null) {
     const at = [ox + dx * t, oy + dy * t, oz + dz * t]
     const beyond = plane => dot(plane, at) > plane[3]
     if (clip.length && (both ? clip.every(beyond) : clip.some(beyond))) {
+      return
+    }
+    const past = plane => dot(plane, at) > plane[3] + NEAR
+    if (also?.clip.length && (also.both ? also.clip.every(past) : also.clip.some(past))) {
       return
     }
     best = {t, at, corners: [a, b, c], weights: [1 - v - w, v, w], target}

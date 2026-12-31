@@ -46,7 +46,9 @@ export const CUT = {
   through: ['color', ''],
   // What is left in 3D, instead of only one side of a single cut
   range: ['span', null],
-  flip: ['bool', false]
+  flip: ['bool', false],
+  // Whether slices and volumes are cut as well
+  all: ['bool', false]
 }
 // How the cut is laid out when it is all there is to see
 export const PLANE = {

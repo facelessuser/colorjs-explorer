@@ -1,7 +1,7 @@
 // Draws what is in 3D: solids, everything in and around them, and the grid and walls behind them
 
 import {AXES, MONO, TAU, THEMES, angle, blend, clamp, css, dot, gray, tidy} from '/common.js'
-import {center, seam, segments, slice, strike, weave} from '/geometry.js'
+import {center, crossing, seam, segments, slice, strike, weave} from '/geometry.js'
 
 // How much room the title takes at the top
 const TITLE = 56
@@ -14,6 +14,9 @@ export const faced = ({type, style, face}) =>
 
 // Whether it is all that is between two cuts, instead of only where it is cut
 const isVolume = s => s.at && 'range' in s.at
+
+// Whether a plane keeps only the side that others remove, so that nothing but the plane itself would be left
+const opposed = (plane, {clip, both}) => !both && clip.some(p => p.every((v, i) => Math.abs(v + plane[i]) < 1e-6))
 
 // Go from one direction toward another one that is at a right angle to it
 const lean = (a, b, by) => a.map((v, d) => v * Math.cos(by) + b[d] * Math.sin(by))
@@ -61,6 +64,8 @@ export class Spatial {
     this.built = false
     // The planes that the scene is cut at, if it is
     this.cut = {clip: [], both: false}
+    // The same for slices and volumes, which are usually left alone
+    this.also = {clip: [], both: false}
   }
 
   reset() {
@@ -92,6 +97,12 @@ export class Spatial {
         // With a range, they are cut twice
         s.sides = [0, 1].map(() => ({cap: this.buffer('solid'), contour: this.buffer('line')}))
         s.seam = this.buffer('line')
+      }
+      for (const s of slices) {
+        // Where the cut of the scene goes through them, and where that meets their own
+        s.outer = {sides: [0, 1].map(() => ({cap: this.buffer('solid'), contour: this.buffer('line')})), shown: []}
+        s.outer.seam = this.buffer('line')
+        s.meets = [0, 1, 2, 3].map(() => ({line: this.buffer('line'), clip: null}))
       }
       for (const s of solids) {
         const {was, topology} = s
@@ -132,7 +143,7 @@ export class Spatial {
     this.renderer.upload(side.contour, outline)
   }
 
-  carve(s, {clip, both}) {
+  carve(solid, {clip, both}, s = solid) {
     // Close something at every plane that it is cut at
     Object.assign(s, {clip, both})
     s.sides.forEach((side, i) => {
@@ -143,7 +154,7 @@ export class Spatial {
       const key = plane?.join()
       // Usually, only one of them is moved
       if (plane && side.key !== key) {
-        this.open(s, plane, side)
+        this.open(solid, plane, side)
       }
       side.key = key
     })
@@ -154,9 +165,33 @@ export class Spatial {
     this.renderer.upload(s.seam, meets ? seam(first.capData, clip[1]) : new Float32Array(0))
   }
 
+  join(s) {
+    // Cut a slice or volume the same way as the rest of the scene
+    const {also} = this
+    const key = JSON.stringify([also, s.clip, s.both])
+    if (s.joined === key) {
+      return
+    }
+    s.joined = key
+    this.carve(s, isVolume(s) ? also : {clip: [], both: false}, s.outer)
+    s.outer.shown = s.outer.shown.filter(({plane}) => !opposed(plane, s))
+    s.shown = s.sides.filter(({plane}) => plane && !(isVolume(s) && opposed(plane, also)))
+    s.meets.forEach((meet, i) => {
+      const [side, plane, other] = [s.sides[i >> 1], also.clip[i % 2], also.clip[1 - i % 2]]
+      const there = side.plane && plane && s.shown.includes(side)
+      this.renderer.upload(meet.line, there ? crossing(side.capData, plane) : new Float32Array(0))
+      meet.look = {
+        clip: side.clip,
+        also: {clip: other ? [also.both ? other.map(v => -v) : other] : [], both: false}
+      }
+    })
+  }
+
   prepare(width, height) {
     this.build()
     this.cut = this.renderer.opening()
+    this.also = this.renderer.scene.cut.all ? this.cut : {clip: [], both: false}
+    this.renderer.slices.forEach(s => this.join(s))
     this.look(width, height)
   }
 
@@ -468,37 +503,43 @@ export class Spatial {
       s => paint(s.mesh, {mode: gl.POINTS, size: 2.6, tint: tint(s), ...cut})
     )
 
-    if (cut.clip.length) {
-      const key = JSON.stringify(cut)
+    // It takes too long to fill in a solid for every frame, so wait until it stops
+    const closed = cut.clip.length ? renderer.bySize.filter(s => !s.was) : []
+    const key = JSON.stringify(cut)
+    closed.filter(s => s.cutKey !== key).forEach(s => {
+      s.cutKey = key
+      this.carve(s, cut)
+    })
+    const caps = (list, some = () => true) => {
       gl.enable(gl.POLYGON_OFFSET_FILL)
-      renderer.bySize.forEach((s, i) => {
-        // It takes too long to fill in a solid for every frame, so wait until it stops
-        if (s.was) {
-          return
-        }
-        if (s.cutKey !== key) {
-          s.cutKey = key
-          this.carve(s, cut)
-        }
+      list.forEach(s => {
         // All of them are cut at the same planes, so stack them with the smallest on top
+        const i = renderer.bySize.indexOf(s)
         gl.polygonOffset(-i, -i * 2)
         const alpha = s.layer.opacity === 1 ? 1 : 0.5 + s.layer.opacity / 2
-        s.shown.forEach(side => paint(side.cap, {tint: tint(s), alpha, clip: side.clip, write: true}))
+        s.shown.filter(some).forEach(side => paint(side.cap, {tint: tint(s), alpha, clip: side.clip, write: true}))
       })
       gl.disable(gl.POLYGON_OFFSET_FILL)
+    }
+    const outline = list => {
       // The face of a solid is enough when it is the only one, but wires don't have a face
       const outlined = renderer.solids.length > 1 ? ['solid', 'wire'] : ['wire']
-      renderer.bySize.filter(s => outlined.includes(s.layer.style) && !s.was).forEach(s => {
+      list.filter(s => outlined.includes(s.layer.style)).forEach(s => {
         const look = {line: 1.5 * s.thick, tint: ink}
         s.shown.forEach(side => paint(side.contour, {...look, clip: side.clip}))
         paint(s.seam, look)
       })
     }
+    // What is behind faces that can be seen through has to be there first
+    const [firm, sheer] = [true, false].map(full => closed.filter(s => (s.layer.opacity === 1) === full))
+    caps(firm)
+    outline(firm)
 
     const volumes = renderer.slices.filter(s => isVolume(s) && !s.waits)
-    const part = (s, look) => fill(s, {shade, clip: s.clip, both: s.both, ...look})
+    const {also} = this
+    const part = (s, look) => fill(s, {shade, clip: s.clip, both: s.both, also, ...look})
     volumes.filter(s => s.layer.opacity === 1).forEach(s => part(s))
-    this.drawSlices(paint, tint, ink)
+    this.drawSlices(renderer.slices.filter(s => !s.waits && (s.layer.opacity === 1 || isVolume(s))), paint, tint, ink)
 
     if (scene.xray) {
       // What is plotted can be seen through solids, but only faintly
@@ -518,21 +559,39 @@ export class Spatial {
     this.drawClouds(clouds.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1).reverse(), paint, tint)
 
     // Draw what is seen through from back to front
+    const facing = ({plane}) => dot(plane, renderer.view.eye) > plane[3]
+    const inside = renderer.slices.filter(s => !s.waits && s.layer.opacity < 1 && (s.layer.opacity > 0 || !isVolume(s)))
+    // If the cut leaves volumes alone, some of them is on one side of these faces, and some on the other
+    const split = sheer.length > 0 && !also.clip.length
+    const front = cut.clip.some(plane => facing({plane}))
+    const beyond = () => split && this.drawSheer(inside, part, paint, tint, ink, renderer.others(cut))
+    if (!front) {
+      beyond()
+    }
+    caps(sheer, side => !facing(side))
     gl.enable(gl.CULL_FACE)
-    const halves = (list, inside) => list.forEach(s => {
-      gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
+    const halves = (list, far) => list.forEach(s => {
+      gl.cullFace((s.volume > 0) === far ? gl.FRONT : gl.BACK)
       fill(s, {shade, alpha: s.layer.opacity, write: false})
     })
     // Gamuts are around each other, and around surfaces, which are next to each other, or around the same color
     const around = clear.filter(s => !s.round)
     halves(around, true)
-    this.drawVolumes(volumes.filter(s => s.layer.opacity > 0 && s.layer.opacity < 1), part, paint, tint)
+    this.drawSheer(inside, part, paint, tint, ink, split ? cut : also)
+    gl.enable(gl.CULL_FACE)
     for (const list of this.nested(clear.filter(s => s.round))) {
       halves(list, true)
       halves([...list].reverse(), false)
     }
+    gl.disable(gl.CULL_FACE)
+    caps(sheer, facing)
+    outline(sheer)
+    gl.enable(gl.CULL_FACE)
     halves([...around].reverse(), false)
     gl.disable(gl.CULL_FACE)
+    if (front) {
+      beyond()
+    }
 
     for (const s of wires) {
       const look = {line: s.thick, tint: tint(s) || [text, text, text, 0.35], ...cut}
@@ -578,50 +637,57 @@ export class Spatial {
     }
   }
 
-  drawVolumes(volumes, part, paint, tint) {
-    // Draw volumes that can be seen through, from back to front, and all of what each is made of as well
+  drawSheer(list, part, paint, tint, ink, also) {
+    // Draw slices and volumes that can be seen through, from back to front, and all of what each is made of as well
 
     const {gl, view: {back, eye}} = this.renderer
     const depth = s => dot(back, s.center)
-    for (const s of [...volumes].sort((a, b) => depth(a) - depth(b))) {
+    // Faces can point either way
+    gl.disable(gl.CULL_FACE)
+    for (const s of [...list].sort((a, b) => depth(a) - depth(b))) {
+      if (!isVolume(s)) {
+        this.drawSlices([s], paint, tint, ink, also)
+        continue
+      }
       const {opacity: alpha} = s.layer
       const half = inside => {
         gl.enable(gl.CULL_FACE)
         gl.cullFace((s.volume > 0) === inside ? gl.FRONT : gl.BACK)
-        part(s, {alpha, write: false})
+        part(s, {alpha, write: false, also})
         gl.disable(gl.CULL_FACE)
       }
       const facing = ({plane}) => dot(plane, eye) > plane[3]
       half(true)
-      for (const side of [...s.shown.filter(o => !facing(o)), ...s.shown.filter(facing)]) {
-        paint(side.cap, {tint: tint(s), alpha, clip: side.clip, write: false})
+      const sides = [...s.shown.map(o => [o, also]), ...s.outer.shown.map(o => [o, s])]
+      for (const [side, rest] of [...sides.filter(([o]) => !facing(o)), ...sides.filter(([o]) => facing(o))]) {
+        paint(side.cap, {tint: tint(s), alpha, clip: side.clip, also: rest, write: false})
       }
       half(false)
     }
-    gl.enable(gl.CULL_FACE)
   }
 
-  drawSlices(paint, tint, ink) {
-    // Draw what is inside of everything else, which the cut of the scene has nothing to do with. Volumes that can be
-    // seen through are drawn later, other than their border.
+  drawSlices(shown, paint, tint, ink, also = this.also) {
+    // Draw what is inside of everything else, which the cut of the scene usually has nothing to do with. This is
+    // only the border of volumes that can be seen through, as all else they are made of has an order of its own.
 
-    const {gl, solids, slices, view: {back}} = this.renderer
-    const shown = slices.filter(s => !s.waits)
-    const depth = s => dot(back, s.center)
-    // Those that can be seen through are last, from back to front
-    const clear = shown.filter(s => s.layer.opacity < 1 && !isVolume(s)).sort((a, b) => depth(a) - depth(b))
+    const {gl, solids, slices} = this.renderer
     gl.enable(gl.POLYGON_OFFSET_FILL)
-    for (const s of [...shown.filter(o => o.layer.opacity === 1), ...clear]) {
+    for (const s of shown.filter(o => o.layer.opacity === 1 || !isVolume(o))) {
       // Several can be in the same place, and so can the cut, so have the smallest on top
       const i = solids.length + slices.indexOf(s)
       gl.polygonOffset(-i, -i * 2)
-      s.shown.forEach(side => paint(side.cap, {tint: tint(s), alpha: s.layer.opacity, clip: side.clip, write: true}))
+      const look = {tint: tint(s), alpha: s.layer.opacity, write: true}
+      s.shown.forEach(side => paint(side.cap, {...look, clip: side.clip, also}))
+      s.outer.shown.forEach(side => paint(side.cap, {...look, clip: side.clip, also: s}))
     }
     gl.disable(gl.POLYGON_OFFSET_FILL)
     for (const s of shown.filter(o => o.layer.border)) {
       const look = {line: 1.5 * s.thick, tint: ink}
-      s.shown.forEach(side => paint(side.contour, {...look, clip: side.clip}))
-      paint(s.seam, look)
+      s.shown.forEach(side => paint(side.contour, {...look, clip: side.clip, also}))
+      paint(s.seam, {...look, also})
+      s.outer.shown.forEach(side => paint(side.contour, {...look, clip: side.clip, also: s}))
+      paint(s.outer.seam, {...look, also: s})
+      s.meets.forEach(meet => paint(meet.line, {...look, ...meet.look}))
     }
   }
 
@@ -670,9 +736,11 @@ export class Spatial {
     const {solids, slices} = this.renderer
     const cut = this.renderer.opening()
     const targets = []
-    const face = ({capData, clip}) => targets.push({list: capData, stride: 6, clip, colors: capData, shift: 3})
-    const mesh = (s, clip, both) => targets.push(
-      {list: s.position, stride: 3, faces: s.topology.faces, clip, both, colors: s.color, shift: 0}
+    const face = ({capData, clip}, also) => targets.push(
+      {list: capData, stride: 6, clip, also, colors: capData, shift: 3}
+    )
+    const mesh = (s, clip, both, also) => targets.push(
+      {list: s.position, stride: 3, faces: s.topology.faces, clip, both, also, colors: s.color, shift: 0}
     )
     for (const s of solids) {
       if (!faced(s.layer) || s.layer.opacity < 1) {
@@ -683,13 +751,14 @@ export class Spatial {
         mesh(s, cut.clip, cut.both)
       }
       if (cut.clip.length) {
-        s.shown?.filter(side => side.capData).forEach(face)
+        s.shown?.filter(side => side.capData).forEach(side => face(side))
       }
     }
     for (const s of slices.filter(o => !o.waits && o.layer.opacity === 1 && o.sides)) {
-      s.shown.filter(side => side.capData).forEach(face)
+      s.shown.filter(side => side.capData).forEach(side => face(side, this.also))
+      s.outer.shown.filter(side => side.capData).forEach(side => face(side, s))
       if (isVolume(s)) {
-        mesh(s, s.clip, s.both)
+        mesh(s, s.clip, s.both, this.also)
       }
     }
     return strike(targets, origin, direction, within)

@@ -4,7 +4,7 @@
 import {AXES, FONT, TAU, THEMES, blend, clamp, css, gray, niceStep, rim} from '/common.js'
 import {Chart} from '/chart.js'
 import {Flat, MARK_SIZE} from '/flat.js'
-import {globe, lattice, volume} from '/geometry.js'
+import {NEAR, globe, lattice, volume} from '/geometry.js'
 import {Spatial} from '/spatial.js'
 
 // How long shapes take to move to where they belong, in milliseconds
@@ -24,7 +24,11 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
 // Leave out what is beyond any of two planes, or only what is beyond both of them
 const CLIP = `
       bool beyond = dot(where, cut.xyz) > cut.w, past = dot(where, other.xyz) > other.w;
-      if (both > 0.0 ? beyond && past : beyond || past) discard;`
+      if (both > 0.0 ? beyond && past : beyond || past) discard;
+      // What has a cut of its own can also be cut by that of the scene, and may be right on it
+      beyond = dot(where, outer.xyz) > outer.w + ${NEAR};
+      past = dot(where, last.xyz) > last.w + ${NEAR};
+      if (either > 0.0 ? beyond && past : beyond || past) discard;`
 
 const SOLID = {
   attributes: [['position', 3], ['color', 3]],
@@ -40,8 +44,8 @@ const SOLID = {
     }`,
   fragment: `
     in vec3 where, paint;
-    uniform vec4 cut, other, tint;
-    uniform float both;
+    uniform vec4 cut, other, outer, last, tint;
+    uniform float both, either;
     uniform vec3 eye;
     uniform float alpha, shade, size;
     out vec4 result;
@@ -130,13 +134,15 @@ const LINE = {
       paint = mix(fromColor, toColor, corner.x);
       // Float slightly in front of whatever it lies on
       float depth = mix(p.z / p.w, q.z / q.w, corner.x) - 0.0002;
-      gl_Position = vec4(place / viewport * 2.0 - 1.0, depth, 1.0);
+      // Keep how far away it is, or what is halfway of a long line would not be where it is seen
+      float w = mix(p.w, q.w, corner.x);
+      gl_Position = vec4(place / viewport * 2.0 - 1.0, depth, 1.0) * w;
     }`,
   fragment: `
     in vec3 where, paint;
     flat in vec2 a, b;
-    uniform vec4 cut, other, tint;
-    uniform float both;
+    uniform vec4 cut, other, outer, last, tint;
+    uniform float both, either;
     uniform float alpha, width, round;
     out vec4 result;
     void main() {
@@ -697,11 +703,12 @@ export class Renderer {
     if (!range) {
       return {clip: d >= 0 && this.leaves(d, at, flip ? -1 : 1) ? [] : [this.plane({channel, at, flip})], both: false}
     }
-    const {clip, both} = this.bounds({channel, range})
-    if (!flip) {
-      return {clip, both}
-    }
-    // Everything else is left, which is nothing at all if that was everything
+    const kept = this.bounds({channel, range})
+    return flip ? this.others(kept) : kept
+  }
+
+  others({clip, both}) {
+    // What takes away everything that others keep, which is nothing at all if that was everything
     return clip.length ? {clip: clip.map(plane => plane.map(v => -v)), both: clip.length > 1 && !both} :
       {clip: [[0, 0, 0, -1]], both: false}
   }
@@ -1006,6 +1013,7 @@ export class Renderer {
     bold = 1,
     clip = [],
     both = false,
+    also = {clip: [], both: false},
     write = alpha === 1,
     hidden = false
   } = {}) {
@@ -1042,6 +1050,10 @@ export class Renderer {
     gl.uniform4fv(u.cut || null, cut || [0, 0, 0, 1])
     gl.uniform4fv(u.other || null, other || [0, 0, 0, 1])
     gl.uniform1f(u.both || null, both ? 1 : 0)
+    const [outer, last] = also.clip
+    gl.uniform4fv(u.outer || null, outer || [0, 0, 0, 1])
+    gl.uniform4fv(u.last || null, last || [0, 0, 0, 1])
+    gl.uniform1f(u.either || null, also.both ? 1 : 0)
     gl.depthMask(write && !hidden)
     gl.depthFunc(hidden ? gl.GREATER : gl.LEQUAL)
     gl.bindVertexArray(target.vao)

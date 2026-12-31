@@ -849,7 +849,7 @@ const TESTS = {
     set(control('Space'), 'oklab')
     drag(40, 0)
     same(drawn().scene.space, 'oklch', 'space that is still drawn')
-    same(drawn().scene.cut, {channel: 'h', at: 90, through: '', range: null, flip: false}, 'cut that is still drawn')
+    same(drawn().scene.cut, {channel: 'h', at: 90, through: '', range: null, flip: false, all: false}, 'cut that is still drawn')
     same(drawn().scene.camera, {...drawn().scene.camera, azimuth: 17}, 'camera')
     await until(() => drawn().scene.space === 'oklab', 'the other space is shown')
     await settle()
@@ -1297,6 +1297,8 @@ const TESTS = {
       check(names.length, `There should be layers for ${view}`)
       for (const name of names) {
         set($('add'), name)
+        const {top, bottom} = $('layers').lastElementChild.querySelector('header').getBoundingClientRect()
+        check(top > -1 && bottom < window.innerHeight + 1, `${name} should be in sight once it is added`)
       }
       await until(() => drawn().scene.layers.length === names.length, `all layers of ${view} are shown`)
       await settle()

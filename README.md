@@ -64,6 +64,7 @@ What is shown is a scene, which is a small JSON file:
 
 In 3D, `cut` opens up every `gamut`, at a value of a channel, or `through` a color. With a `range`, such as `[330, 90]` for
 hues, it leaves only what is in between. `flip` shows the other side, or everything but the range.
+Slices and volumes have cuts of their own, and with `all`, that of the scene cuts them as well.
 
 Every layer can have a `title`, which is what it is called in the window, and in legends. In the window, use its pencil, or
 double-click its name. The edge of the controls can be dragged to make them wider.
