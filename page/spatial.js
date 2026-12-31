@@ -264,23 +264,24 @@ export class Spatial {
   // ---- Axes ----
 
   ticks(d) {
-    const {lo, hi, steps} = this.renderer.fit
-    const count = Math.round((hi[d] - lo[d]) / steps[d])
-    return Array.from({length: count + 1}, (_, n) => Number((lo[d] + n * steps[d]).toPrecision(6)))
+    // The whole steps that are between the ends of the plot
+    const {ends, steps: {[d]: step}} = this.renderer.fit
+    const first = Math.ceil(ends[d][0] / step - 1e-6)
+    const count = Math.floor(ends[d][1] / step + 1e-6) - first + 1
+    return Array.from({length: count}, (_, n) => Number(((first + n) * step).toPrecision(6)))
   }
 
   ground() {
     // The grid is always behind everything, which is above it when seen from below
-    const {fit: {lo, hi}, scene: {camera}} = this.renderer
-    const along = (v, d) => this.renderer.along(v, d)
-    return camera.elevation < 0 ? along(hi[2], 2) + PADDING : along(lo[2], 2) - PADDING
+    const [bottom, top] = this.edges()[2]
+    return this.renderer.scene.camera.elevation < 0 ? top : bottom
   }
 
   edges() {
-    // Where the grid and the walls end along every axis, which is a bit further out than the last ticks
-    const {lo, hi} = this.renderer.fit
-    const along = (v, d) => this.renderer.along(v, d)
-    return AXES.map(d => [along(lo[d], d) - PADDING, along(hi[d], d) + PADDING])
+    // Where the grid and the walls end along every axis, which is a bit further out than the colors
+    return this.renderer.fit.ends.map(
+      ([lo, hi], d) => [this.renderer.along(lo, d) - PADDING, this.renderer.along(hi, d) + PADDING]
+    )
   }
 
   drawGrid(pen) {
@@ -374,7 +375,7 @@ export class Spatial {
     const along = (v, d) => this.renderer.along(v, d)
     const z = this.ground()
     const list = []
-    const write = (text, point, strong = false) => list.push({text, point, strong})
+    const write = (text, point, strong = false, beside = '') => list.push({text, point, strong, beside})
     if (fit.kind === 'polar') {
       const [, reach] = this.edges()[0]
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
@@ -385,10 +386,9 @@ export class Spatial {
       const a = Math.atan2(back[1], back[0])
       write(names[0], ring(a, reach * 1.27), true)
       const spoke = Math.round((a + 0.75) / (TAU / 12)) * TAU / 12
+      // The name of the channel is next to the last number
       this.ticks(0).filter(v => v > 0)
-        .slice(0, -1)
-        .forEach(t => write(tidy(t), ring(spoke, along(t, 0))))
-      write(names[1], ring(spoke + 0.13, (reach - PADDING) * 0.93), true)
+        .forEach((t, i, all) => write(tidy(t), ring(spoke, along(t, 0)), false, i === all.length - 1 ? names[1] : ''))
     } else {
       const [x, y] = this.edges()
       const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
@@ -409,13 +409,22 @@ export class Spatial {
     this.drawGrid(pen)
     pen.textAlign = 'center'
     const taken = []
-    for (const {text, point, strong} of this.signs()) {
+    for (const {text, point, strong, beside} of this.signs()) {
       const [x, y, w] = project(point)
       if (w > 0.1) {
         pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
         pen.fillStyle = gray(strong ? theme.text : theme.muted)
         pen.fillText(text, x, y)
-        taken.push([x - pen.measureText(text).width / 2, x + pen.measureText(text).width / 2, y])
+        const half = pen.measureText(text).width / 2
+        taken.push([x - half, x + half, y])
+        if (beside) {
+          pen.font = `700 15px ${MONO}`
+          pen.fillStyle = gray(theme.text)
+          pen.textAlign = 'left'
+          pen.fillText(beside, x + half + 7, y)
+          taken.push([x + half + 7, x + half + 7 + pen.measureText(beside).width, y])
+          pen.textAlign = 'center'
+        }
       }
     }
 

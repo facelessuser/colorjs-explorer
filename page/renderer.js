@@ -623,14 +623,21 @@ export class Renderer {
         hi[0] = hi[1] = reach
       }
     }
+    const ends = []
     const steps = lo.map((v, d) => {
       const step = niceStep(hi[d] - v, d < 2 && kind !== 'rect' ? 8 : 5)
-      // Land on whole steps, ignoring slight overshoot
+      // The plot ends where the colors do, so that there is always the same room around them, or if that is right next to
+      // a whole step, there. The padding has room for what is slightly beyond it.
+      ends.push([v, hi[d]].map(end => {
+        const whole = Math.round(end / step)
+        return Math.abs(end / step - whole) < 0.05 ? whole * step : end
+      }))
+      // What can be cut goes to whole steps, so that the middle is a value that is easy to read
       lo[d] = Math.floor(v / step + 0.02) * step
       hi[d] = Math.ceil(hi[d] / step - 0.02) * step
       return step
     })
-    const spans = lo.map((v, d) => hi[d] - v)
+    const spans = ends.map(([a, b]) => b - a)
     // Padding is part of the size, so that everything still fits
     const room = this.stage.padding
     const flat = (kind === 'polar' ? 2 : 1.65) - room * 2
@@ -639,7 +646,7 @@ export class Renderer {
       const even = Math.min(...spans.map(s => flat / s))
       scale = [even, even, even]
     }
-    return {kind, lo, hi, steps, scale, mid: lo.map((v, d) => (v + hi[d]) / 2)}
+    return {kind, lo, hi, ends, steps, scale, mid: ends.map(([a, b]) => (a + b) / 2)}
   }
 
   along(v, d) {
@@ -740,7 +747,7 @@ export class Renderer {
     // Where a cut across a channel is, staying slightly inside so there is always something left
     const {fit} = this
     const [lo, hi] = [fit.lo[d], fit.hi[d]]
-    return clamp(at === null ? fit.mid[d] : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
+    return clamp(at === null ? (lo + hi) / 2 : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
   slide(key, {type, channel, at, range, flip}) {

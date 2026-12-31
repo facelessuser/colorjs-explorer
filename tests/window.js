@@ -1610,16 +1610,49 @@ const TESTS = {
   },
 
   async 'there is room around solids'() {
-    // These go all the way to the last tick on every side
-    for (const space of ['srgb', 'hsl']) {
-      await show({space})
+    // The first two go all the way to the last tick on every side, others end somewhere in between
+    const spaces = [
+      ['srgb', 'srgb', 0.01],
+      ['hsl', 'srgb', 0.01],
+      ['srgb', 'display-p3', 0.03],
+      ['lab-d65', 'srgb', 0.03],
+      ['oklch', 'srgb', 0.03],
+      ['hct', 'srgb', 0.03],
+      ['okhsv', 'srgb', 0.03]
+    ]
+    for (const [space, gamut, slack] of spaces) {
+      await show({space, layers: [{type: 'gamut', gamut}]})
       const {position} = drawn().solids[0]
-      const edges = drawn().stage.edges()
-      for (const [d, [low, high]] of edges.entries()) {
-        const values = position.filter((_, i) => i % 3 === d)
-        near(values.reduce((a, b) => Math.min(a, b)) - low, 0.08, `${space}, below ${d}`, 0.01)
-        near(high - values.reduce((a, b) => Math.max(a, b)), 0.08, `${space}, above ${d}`, 0.01)
+      const {stage, fit: {ends, steps, kind}} = drawn()
+      for (const [d, [low, high]] of stage.edges().entries()) {
+        const name = `${gamut} in ${space}, ${d}`
+        const ticks = stage.ticks(d)
+        check(ticks.length > 1, `${name}, there should be more than one tick`)
+        ticks.map(t => t / steps[d]).forEach(n => near(n, Math.round(n), `${name}, whole steps`, 1e-4))
+        check(ticks[0] >= ends[d][0] - 1e-4 && ticks.at(-1) <= ends[d][1] + 1e-4, `${name}, ticks have to be inside`)
+        if (kind === 'polar' && d < 2) {
+          // Wheels are as large as what is furthest from their axis, wherever that is
+          const far = position.reduce((a, v, i) => i % 3 ? a : Math.max(a, Math.hypot(v, position[i + 1]) || 0), 0)
+          near(high - far, 0.08, `${name}, outside`, slack)
+          near(low, -high, `${name}, other side`, 1e-6)
+          continue
+        }
+        const values = position.filter((v, i) => i % 3 === d && !Number.isNaN(v))
+        near(values.reduce((a, b) => Math.min(a, b)) - low, 0.08, `${name}, below`, slack)
+        near(high - values.reduce((a, b) => Math.max(a, b)), 0.08, `${name}, above`, slack)
       }
+    }
+  },
+
+  async 'every ring has a number'() {
+    // The name of what they are for is next to the last one
+    for (const [space, name, rings] of [['oklch', 'c', ['0.1', '0.2', '0.3']], ['hsv', 's', ['25', '50', '75', '100']]]) {
+      await show({space})
+      const signs = drawn().stage.signs()
+      const last = signs.findIndex(s => s.beside)
+      same(signs.slice(last + 1 - rings.length, last + 1).map(s => s.text), rings, `rings of ${space}`)
+      same(signs.filter(s => s.beside).map(s => s.beside), [name], `name in ${space}`)
+      check(!signs.some(s => s.text === name), `${space} should only have it once`)
     }
   },
 
