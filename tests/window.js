@@ -965,6 +965,8 @@ const TESTS = {
     // What is in between can be taken out instead
     set(control('Flip', 'layers'), true)
     await until(() => at().flip, 'the range is flipped')
+    // It is only cut once it is drawn
+    await settle()
     same(drawn().slices[0].both, true, 'whether what is in between is gone')
     // Without any values, it is cut once again
     set(parts()[0], '')
