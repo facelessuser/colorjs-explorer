@@ -4,7 +4,7 @@
 import {AXES, FONT, TAU, THEMES, blend, clamp, css, gray, niceStep, rim} from '/common.js'
 import {Chart} from '/chart.js'
 import {Flat, MARK_SIZE} from '/flat.js'
-import {NEAR, globe, lattice, volume} from '/geometry.js'
+import {NEAR, globe, lattice, turned, volume} from '/geometry.js'
 import {Spatial} from '/spatial.js'
 
 // How long shapes take to move to where they belong, in milliseconds
@@ -23,11 +23,15 @@ const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
 
 // Leave out what is beyond any of two planes, or only what is beyond both of them
 const CLIP = `
-      bool beyond = dot(where, cut.xyz) > cut.w, past = dot(where, other.xyz) > other.w;
+      // Tubes have no direction, only a distance from the middle
+      vec2 off = (where.xy - hub.xy) * vec2(1.0, hub.z);
+      vec4 over = vec4(dot(where, cut.xyz), dot(where, other.xyz), dot(where, outer.xyz), dot(where, last.xyz));
+      over += tubes * length(off) - vec4(cut.w, other.w, outer.w, last.w);
+      bool beyond = over.x > 0.0, past = over.y > 0.0;
       if (both > 0.0 ? beyond && past : beyond || past) discard;
       // What has a cut of its own can also be cut by that of the scene, and may be right on it
-      beyond = dot(where, outer.xyz) > outer.w + ${NEAR};
-      past = dot(where, last.xyz) > last.w + ${NEAR};
+      beyond = over.z > ${NEAR};
+      past = over.w > ${NEAR};
       if (either > 0.0 ? beyond && past : beyond || past) discard;`
 
 const SOLID = {
@@ -44,17 +48,20 @@ const SOLID = {
     }`,
   fragment: `
     in vec3 where, paint;
-    uniform vec4 cut, other, outer, last, tint;
+    uniform vec4 cut, other, outer, last, tint, tubes;
     uniform float both, either;
-    uniform vec3 eye;
-    uniform float alpha, shade, size;
+    uniform vec3 eye, hub;
+    uniform float alpha, shade, size, wall, toward;
     out vec4 result;
     void main() {
       ${CLIP}
+      // The wall of a tube goes around, so some of it faces the other way
+      vec3 away = vec3(off * vec2(1.0, hub.z), 0.0);
+      if (toward != 0.0 && dot(away, eye - where) * toward < 0.0) discard;
       if (size > 0.0 && length(gl_PointCoord - 0.5) > 0.5) discard;
       vec3 c = mix(paint, tint.rgb, tint.a);
       if (shade > 0.0) {
-        vec3 n = cross(dFdx(where), dFdy(where));
+        vec3 n = wall > 0.0 ? away : cross(dFdx(where), dFdy(where));
         float len = length(n);
         float facing = len > 0.0 ? abs(dot(n / len, normalize(eye - where))) : 1.0;
         c *= mix(1.0, mix(0.75, 1.0, facing), shade);
@@ -141,7 +148,8 @@ const LINE = {
   fragment: `
     in vec3 where, paint;
     flat in vec2 a, b;
-    uniform vec4 cut, other, outer, last, tint;
+    uniform vec4 cut, other, outer, last, tint, tubes;
+    uniform vec3 hub;
     uniform float both, either;
     uniform float alpha, width, round;
     out vec4 result;
@@ -669,6 +677,22 @@ export class Renderer {
 
   // ---- Cutting ----
 
+  span(d) {
+    // The values that a channel can be cut at, the one after all axes being how far it is from the middle
+    const {lo, hi} = this.fit
+    return d < 3 ? [lo[d], hi[d]] : [0, Math.max(...[...lo.slice(0, 2), ...hi.slice(0, 2)].map(Math.abs))]
+  }
+
+  tube(at, side) {
+    // A cut that is just as far from the middle everywhere
+    const {mid, scale} = this.fit
+    return [0, 0, 0, at * scale[0] * side, side, -mid[0] * scale[0], -mid[1] * scale[1], scale[0] / scale[1]]
+  }
+
+  across(d, at, side) {
+    return d === 3 ? this.tube(at, side) : [...AXES.map(i => i === d ? side : 0), this.along(at, d) * side]
+  }
+
   plane({channel, at, flip} = this.scene.cut) {
     // Everything on the positive side of the plane is removed
 
@@ -689,16 +713,14 @@ export class Renderer {
       const k = side / Math.hypot(x, y)
       return [x * k, y * k, 0, -(Math.sin(a) * mid[0] - Math.cos(a) * mid[1]) * k]
     }
-    const n = [0, 0, 0]
-    n[d] = side
-    return [...n, this.along(this.level(d, at), d) * side]
+    return this.across(d, this.level(d, at), side)
   }
 
   leaves(d, at, side) {
     // Whether a cut across a channel is so close to the end that there is nothing to remove
-    const {lo, hi} = this.fit
-    const near = (hi[d] - lo[d]) * 0.002001
-    return at !== null && (side < 0 ? at <= lo[d] + near : at >= hi[d] - near)
+    const [lo, hi] = this.span(d)
+    const near = (hi - lo) * 0.002001
+    return at !== null && (side < 0 ? at <= lo + near : at >= hi - near)
   }
 
   opening({channel, at, range, flip} = this.scene.cut) {
@@ -716,7 +738,7 @@ export class Renderer {
 
   others({clip, both}) {
     // What takes away everything that others keep, which is nothing at all if that was everything
-    return clip.length ? {clip: clip.map(plane => plane.map(v => -v)), both: clip.length > 1 && !both} :
+    return clip.length ? {clip: clip.map(turned), both: clip.length > 1 && !both} :
       {clip: [[0, 0, 0, -1]], both: false}
   }
 
@@ -727,8 +749,7 @@ export class Renderer {
     if (d >= 0) {
       const [low, high] = range
       const ends = [[low, -1], [high, 1]].filter(([at, side]) => !this.leaves(d, at, side))
-      const clip = ends.map(([at, side]) => [...AXES.map(i => i === d ? side : 0), this.along(at, d) * side])
-      return {clip, both: false}
+      return {clip: ends.map(([at, side]) => this.across(d, at, side)), both: false}
     }
     const [from, to] = range
     const wide = (((to - from) % turn) + turn) % turn
@@ -745,8 +766,7 @@ export class Renderer {
 
   level(d, at = this.scene.cut.at) {
     // Where a cut across a channel is, staying slightly inside so there is always something left
-    const {fit} = this
-    const [lo, hi] = [fit.lo[d], fit.hi[d]]
+    const [lo, hi] = this.span(d)
     return clamp(at === null ? (lo + hi) / 2 : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
@@ -1028,6 +1048,8 @@ export class Renderer {
     clip = [],
     both = false,
     also = {clip: [], both: false},
+    wall = false,
+    toward = 0,
     write = alpha === 1,
     hidden = false
   } = {}) {
@@ -1061,13 +1083,18 @@ export class Renderer {
     gl.uniform1f(u.bold || null, bold)
     gl.uniform4fv(u.tint || null, tint || [0, 0, 0, 0])
     const [cut, other] = clip
-    gl.uniform4fv(u.cut || null, cut || [0, 0, 0, 1])
-    gl.uniform4fv(u.other || null, other || [0, 0, 0, 1])
+    const flat = c => c?.slice(0, 4) || [0, 0, 0, 1]
+    gl.uniform4fv(u.cut || null, flat(cut))
+    gl.uniform4fv(u.other || null, flat(other))
     gl.uniform1f(u.both || null, both ? 1 : 0)
     const [outer, last] = also.clip
-    gl.uniform4fv(u.outer || null, outer || [0, 0, 0, 1])
-    gl.uniform4fv(u.last || null, last || [0, 0, 0, 1])
+    gl.uniform4fv(u.outer || null, flat(outer))
+    gl.uniform4fv(u.last || null, flat(last))
     gl.uniform1f(u.either || null, also.both ? 1 : 0)
+    gl.uniform4fv(u.tubes || null, [cut, other, outer, last].map(c => c?.[4] || 0))
+    gl.uniform3fv(u.hub || null, [cut, other, outer, last].find(c => c?.[4])?.slice(5) || [0, 0, 1])
+    gl.uniform1f(u.wall || null, wall ? 1 : 0)
+    gl.uniform1f(u.toward || null, toward)
     gl.depthMask(write && !hidden)
     gl.depthFunc(hidden ? gl.GREATER : gl.LEQUAL)
     gl.bindVertexArray(target.vao)

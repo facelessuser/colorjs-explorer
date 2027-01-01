@@ -228,7 +228,7 @@ export class Flat {
     this.edge = null
 
     // Which side is cut away doesn't matter here
-    const cuts = this.way.tube ? Object.assign([0, 0, 0, 0], {radius: this.level() * renderer.fit.scale[0]}) : renderer.plane()
+    const cuts = this.way.tube ? renderer.tube(this.level(), 1) : renderer.plane()
     const pieces = solids.map(s => ({solid: s, ...slice(s, cuts, s.layer.style !== 'wire')}))
     if (this.way.even) {
       // The first one decides, all others are relative to it

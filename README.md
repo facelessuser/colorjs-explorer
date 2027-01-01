@@ -65,6 +65,8 @@ What is shown is a scene, which is a small JSON file:
 
 In 3D, `cut` opens up every `gamut`, at a value of a channel, or `through` a color. With a `range`, such as `[330, 90]` for
 hues, it leaves only what is in between. `flip` shows the other side, or everything but the range.
+Chroma, or saturation, is cut all the way around, which leaves the middle, or with a range, a ring. Spaces like Oklab have
+`chroma` for that.
 Slices and volumes have cuts of their own, and with `all`, that of the scene cuts them as well.
 
 In 2D, an `area` can have a range for each channel, such as `"ranges": {"l": [0.45, 0.7], "c": [0.08, 0.16]}`, and `flip`

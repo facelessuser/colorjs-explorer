@@ -173,10 +173,12 @@ function layout(name) {
   }
   const names = order.map(i => channels[i].name)
 
-  // The ways that it can be cut open. A cut through hue (axis -1) stands upright and includes the opposite hue.
-  const cuts = kind === 'polar' ?
+  // The ways that it can be cut open. A cut through hue (axis -1) stands upright and includes the opposite hue. One
+  // through chroma, which has no axis either (3), is a tube.
+  const flat = kind === 'polar' ?
     {[names[2]]: 2, [names[0]]: -1} :
     {[names[2]]: 2, [names[0]]: 0, [names[1]]: 1, ...kind === 'lab' ? {hue: -1} : {}}
+  const cuts = {...flat, ...kind === 'rect' ? {} : {[kind === 'polar' ? names[1] : 'chroma']: 3}}
   return {
     kind,
     order,
@@ -184,7 +186,7 @@ function layout(name) {
     turn: 360,
     cuts,
     // All colors that are as colorful form a tube, which can only be shown by unrolling it
-    slices: kind === 'polar' ? {...cuts, [names[1]]: 1} : cuts,
+    slices: kind === 'polar' ? {...flat, [names[1]]: 1} : flat,
     // The achromatic colors of HWB are its shell, not its axis
     shell: name === 'hwb'
   }

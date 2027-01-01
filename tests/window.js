@@ -911,6 +911,30 @@ const TESTS = {
     near(drawn().slices[0].at.at, 0.628, 'lightness of red', 0.01)
   },
 
+  async 'cut around the middle'() {
+    // Everything that is pointed at on the wall of a tube has the same chroma, even if axes don't have the same scale
+    const wall = (chroma, text) => {
+      const {point: [a, b]} = drawn().pick(...drawn().view.project(drawn().toScene([0, 0, 0.6])))
+      near(Math.hypot(a, b), chroma, text, 1e-3)
+    }
+    for (const scene of [{space: 'oklch'}, {space: 'oklab'}, {space: 'oklab', proportions: 'cube'}]) {
+      const channel = scene.space === 'oklch' ? 'c' : 'chroma'
+      await show({...scene, cut: {channel, at: 0.08}})
+      await settle()
+      wall(0.08, `${scene.space} with a single cut`)
+      set(document.querySelector('#cut input[type="range"]'), 0.1)
+      await settle()
+      wall(state().cut.at, `${scene.space} after moving it`)
+      set($('cut-range'), true)
+      await settle()
+      same(state().cut.range, [0, state().cut.at], 'range')
+    }
+    await show({layers: [{type: 'volume', channel: 'c', range: [0.03, 0.07]}]})
+    wall(0.07, 'volume')
+    await show({cut: {channel: 'c', through: 'oklch(0.5 0.09 30)'}})
+    wall(0.09, 'cut through a color')
+  },
+
   async 'change the range of a volume'() {
     await show({layers: [{type: 'gamut', opacity: 0.2}, {type: 'volume', channel: 'l'}]})
     const parts = () => [...document.querySelectorAll('#layers .span input')]

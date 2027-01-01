@@ -304,7 +304,18 @@ test('volumes know what they are between', () => {
   for (const range of [[0.5, 0.5], [0.5], ['a', 1], 0.5]) {
     assert.throws(() => get('oklch', {range}), /'range' should be null, or a list/)
   }
-  assert.throws(() => get('oklch', {channel: 'c'}), /Layer 1 \(volume\): oklch cannot be cut along 'c'/)
+  assert.throws(() => get('oklch', {channel: 'x'}), /Layer 1 \(volume\): oklch cannot be cut along 'x'/)
+})
+
+test('chroma can be cut, but only laid flat if it is a channel', () => {
+  for (const view of ['3d', '2d']) {
+    assert.equal(normalize({view, space: 'oklch', cut: {channel: 'c'}}).cut.channel, 'c')
+  }
+  const scene = {space: 'oklab', cut: {channel: 'chroma'}}
+  assert.equal(normalize(scene).cut.channel, 'chroma')
+  assert.throws(() => normalize({view: '2d', ...scene}), /cannot be cut along/)
+  assert.throws(() => normalize({...scene, space: 'srgb'}), /cannot be cut along/)
+  close([reach('c', 'red', 'oklch'), reach('chroma', 'red', 'oklab')], [0.2577, 0.2577], 1e-3)
 })
 
 test('areas know what they can be limited by', () => {

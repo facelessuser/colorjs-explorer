@@ -146,21 +146,49 @@ export function center(cap) {
   return sum
 }
 
+// Cuts are a direction and how far away they are in it, and everything further than that is removed. Tubes have no
+// direction. Instead, the next number is how much it counts how far something is from the middle, which is what the
+// others are about: where that is, and how much longer the second axis would have to be to have the same scale as the first.
+
+export function beyond([nx, ny, nz, nd, tube = 0, x = 0, y = 0, ratio = 1], p, i = 0) {
+  // How far something is beyond a cut, which is less than 0 if it isn't
+  const v = p[i] * nx + p[i + 1] * ny + p[i + 2] * nz - nd
+  return tube ? v + tube * Math.hypot(p[i] - x, (p[i + 1] - y) * ratio) : v
+}
+
+// The same cut, but what it removes is what it kept
+export const turned = cut => cut.map((v, i) => i < 5 ? -v : v)
+
 export function slice(solid, cut, fill) {
-  // Get the triangles that fill in a solid where it has been cut, if asked to, and the segments of its outline. A cut
-  // is a plane, unless it has a radius, and then it is a tube.
+  // Get the triangles that fill in a solid where it has been cut, if asked to, and the segments of its outline
 
   // This runs for every step that a cut is dragged, so it avoids creating anything that it doesn't have to
 
   const {position, color, detail: [H, R, L], topology: {faces}} = solid
   const [nx, ny, nz, nd] = cut
-  const {radius} = cut
+  const [, , , , tube = 0, mx, my, ratio] = cut
   const total = position.length / 3
   const side = new Float32Array(total)
   for (let i = 0, p = 0; i < total; i++, p += 3) {
-    side[i] = radius === undefined ?
-      position[p] * nx + position[p + 1] * ny + position[p + 2] * nz - nd :
-      Math.sqrt(position[p] * position[p] + position[p + 1] * position[p + 1]) - radius
+    side[i] = position[p] * nx + position[p + 1] * ny + position[p + 2] * nz - nd
+    if (tube) {
+      const x = position[p] - mx
+      const y = (position[p + 1] - my) * ratio
+      side[i] += tube * Math.sqrt(x * x + y * y)
+    }
+  }
+  const round = (p, q) => {
+    // How far along an edge it gets to the wall of a tube, which isn't the same as if it was flat
+    const x = position[p] - mx
+    const y = (position[p + 1] - my) * ratio
+    const u = position[q] - mx - x
+    const v = (position[q + 1] - my) * ratio - y
+    const a = u * u + v * v
+    const b = x * u + y * v
+    const c = x * x + y * y - nd * nd
+    const root = Math.sqrt(Math.max(b * b - a * c, 0))
+    // One end is inside, and the other outside
+    return Math.min(Math.max((c > 0 ? -b - root : -b + root) / a, 0), 1)
   }
 
   let out = new Float32Array(1 << 16)
@@ -171,9 +199,9 @@ export function slice(solid, cut, fill) {
       larger.set(out)
       out = larger
     }
-    const t = side[a] / (side[a] - side[b])
     const p = a * 3
     const q = b * 3
+    const t = tube ? round(p, q) : side[a] / (side[a] - side[b])
     for (let d = 0; d < 3; d++) {
       out[size + d] = position[p + d] + (position[q + d] - position[p + d]) * t
       out[size + 3 + d] = plain ? 0 : color[p + d] + (color[q + d] - color[p + d]) * t
@@ -508,10 +536,10 @@ function bundle(list, stride, faces) {
   return groups.get(list)
 }
 
-export function seam(cap, [nx, ny, nz, nd]) {
+export function seam(cap, plane) {
   // Get the line on which what fills in a cut meets another plane, or nothing if it doesn't
   let [first, last, low, high] = [null, null, Infinity, -Infinity]
-  const side = i => cap[i] * nx + cap[i + 1] * ny + cap[i + 2] * nz - nd
+  const side = i => beyond(plane, cap, i)
   for (let i = 0; i < cap.length; i += 18) {
     for (const [a, b] of [[i, i + 6], [i + 6, i + 12], [i + 12, i]]) {
       const [u, v] = [side(a), side(b)]
@@ -530,10 +558,10 @@ export function seam(cap, [nx, ny, nz, nd]) {
   return first ? new Float32Array([...first, 0, 0, 0, ...last, 0, 0, 0]) : new Float32Array(0)
 }
 
-export function crossing(cap, [nx, ny, nz, nd]) {
+export function crossing(cap, plane) {
   // Get the segments on which what fills in a cut goes through another plane
   const data = []
-  const side = i => cap[i] * nx + cap[i + 1] * ny + cap[i + 2] * nz - nd
+  const side = i => beyond(plane, cap, i)
   for (let i = 0; i < cap.length; i += 18) {
     const ends = [[i, i + 6], [i + 6, i + 12], [i + 12, i]].flatMap(([a, b]) => {
       const [u, v] = [side(a), side(b)]
@@ -574,11 +602,11 @@ export function strike(targets, origin, direction, within = null) {
       return
     }
     const at = [ox + dx * t, oy + dy * t, oz + dz * t]
-    const beyond = plane => dot(plane, at) > plane[3]
-    if (clip.length && (both ? clip.every(beyond) : clip.some(beyond))) {
+    const gone = plane => beyond(plane, at) > 0
+    if (clip.length && (both ? clip.every(gone) : clip.some(gone))) {
       return
     }
-    const past = plane => dot(plane, at) > plane[3] + NEAR
+    const past = plane => beyond(plane, at) > NEAR
     if (also?.clip.length && (also.both ? also.clip.every(past) : also.clip.some(past))) {
       return
     }

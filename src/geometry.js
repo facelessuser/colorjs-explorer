@@ -141,11 +141,11 @@ export function reach(channel, through, space) {
   // Get where a cut along a channel goes through a color
   const {kind, slices, turn} = LAYOUTS[space]
   const position = place(parse(through), space)
-  const axis = slices[channel]
+  const axis = slices[channel] ?? 3
   if (axis < 0) {
     return wrap(Math.atan2(position[1], position[0]), TAU) / TAU * turn
   }
-  return kind === 'polar' && axis === 1 ? Math.hypot(position[0], position[1]) : position[axis]
+  return axis === 3 || (kind === 'polar' && axis === 1) ? Math.hypot(position[0], position[1]) : position[axis]
 }
 
 // ---- How colors are shown ----

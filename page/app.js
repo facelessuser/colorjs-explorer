@@ -836,7 +836,7 @@ function tint(box, several = false) {
 const nameStyle = style => style === 'cloud' && state.view !== '3d' ? 'fill' : style
 
 // What to call a cut along a channel
-const crossing = ([name, d]) => new Option(d < 0 ? `Through ${name}` : `Across ${name}`, name)
+const crossing = ([name, d]) => new Option(d < 0 ? `Through ${name}` : d === 3 ? `Around ${name}` : `Across ${name}`, name)
 
 function widget(name, {kind, choices}, target, apply) {
   // Create a control, `apply` also being told if it is in the middle of being dragged
@@ -2124,12 +2124,17 @@ function faceCut() {
       const wide = ((range[1] - range[0]) % whole + whole) % whole
       const middle = range[0] + wide / 2 + (flip ? 0 : whole / 2)
       const [angle, up] = d < 0 ? [middle / whole * 360, 20] :
-        d === 2 ? [state.camera.azimuth, flip ? 15 : 35] : [d * 90 + (flip ? 65 : 30), 20]
+        d >= 2 ? [state.camera.azimuth, flip ? 15 : 35] : [d * 90 + (flip ? 65 : 30), 20]
       turn(angle, up, 0)
       return
     }
     if (d === 2) {
       turn(state.camera.azimuth, Math.max(35, Math.abs(state.camera.elevation)) * (flip ? -1 : 1), 0)
+      return
+    }
+    if (d === 3) {
+      // What is left is either in the middle, or around it
+      turn(state.camera.azimuth, flip ? 50 : 20, 0)
       return
     }
     const angle = d < 0 ? (at || 0) / whole * 360 - 90 : d * 90 + 30
