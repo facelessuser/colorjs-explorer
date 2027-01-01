@@ -277,8 +277,8 @@ test('a brighter gamut has more colors that are just as bright', () => {
   assert(outline({peak: 812, luminance: [4]}).error.includes('between 0 and 4,'))
   assert(outline({peak: 812, lightness: [180]}).error.includes('Lightness should be between 0 and'))
   assert(outline({peak: 0}).error.includes('more than 0'))
-  for (const type of ['slice', 'volume']) {
-    const [bad, good] = [0, 1000].map(peak => plot(normalize({space: 'oklch', layers: [{type, peak}]})).plots[0])
+  for (const [type, view] of [['slice', '3d'], ['volume', '3d'], ['area', '2d']]) {
+    const [bad, good] = [0, 1000].map(peak => plot(normalize({view, space: 'oklch', layers: [{type, peak}]})).plots[0])
     assert(bad.error.includes('more than 0'), type)
     assert(!good.error, type)
   }
@@ -305,6 +305,30 @@ test('volumes know what they are between', () => {
     assert.throws(() => get('oklch', {range}), /'range' should be null, or a list/)
   }
   assert.throws(() => get('oklch', {channel: 'c'}), /Layer 1 \(volume\): oklch cannot be cut along 'c'/)
+})
+
+test('areas know what they can be limited by', () => {
+  const problem = (space, ranges) =>
+    plot(normalize({view: '2d', space, layers: [{type: 'area', ranges}]})).plots[0].error
+  for (const [space, ranges] of [
+    ['oklch', {}],
+    ['oklch', {l: [0.2, 0.5], c: [0, 0.1], h: [330, 90]}],
+    ['oklch', {c: null}],
+    ['oklab', {chroma: [0.1, 0.2], a: [-0.1, 0.1]}],
+    ['srgb', {r: [0, 0.5]}]
+  ]) {
+    assert.equal(problem(space, ranges), undefined, `${space} ${JSON.stringify(ranges)}`)
+  }
+  for (const [space, ranges, text] of [
+    ['oklch', {x: [0, 1]}, "cannot have 'x', only: h, c, l"],
+    ['oklch', {chroma: [0, 1]}, "cannot have 'chroma'"],
+    ['oklch', {l: [0.5, 0.2]}, 'The range of l should go from the lowest to the highest value'],
+    ['oklab', {chroma: [0.5, 0.2]}, 'The range of chroma should go from the lowest'],
+    ['oklch', {l: [0.5]}, 'The range of l should be null, or a list'],
+    ['oklch', {l: 0.5}, 'The range of l should be null, or a list']
+  ]) {
+    assert(problem(space, ranges)?.includes(text), `${space} ${JSON.stringify(ranges)}: ${problem(space, ranges)}`)
+  }
 })
 
 test('the fold next to blue is found in all rows, or a slice through it has a spike in some', () => {

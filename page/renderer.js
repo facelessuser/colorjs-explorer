@@ -750,8 +750,15 @@ export class Renderer {
     return clamp(at === null ? (lo + hi) / 2 : at, lo + (hi - lo) * 0.002, hi - (hi - lo) * 0.002)
   }
 
-  slide(key, {type, channel, at, range, flip}) {
-    // Move a slice or volume, without having to get everything again
+  slide(key, {type, channel, at, range, ranges, flip}) {
+    // Move a slice, volume, or area, without having to get everything again
+    if (type === 'area') {
+      const area = this.solids.find(s => s.key === key)
+      if (area) {
+        area.layer = {...area.layer, ranges: structuredClone(ranges), flip}
+      }
+      return
+    }
     const slice = this.slices.find(s => s.key === key)
     const to = type === 'volume' ? {channel, at, range, flip} : {channel, at}
     if (slice && slice.at.channel === channel && JSON.stringify(slice.at) !== JSON.stringify(to)) {

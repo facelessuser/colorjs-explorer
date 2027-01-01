@@ -10,7 +10,7 @@ const PADDING = 0.08
 
 // Whether a gamut is filled in where it is cut
 export const faced = ({type, style, face}) =>
-  ['slice', 'volume'].includes(type) || style === 'solid' || (style === 'wire' && face)
+  ['slice', 'volume', 'area'].includes(type) || style === 'solid' || (style === 'wire' && face)
 
 // Whether it is all that is between two cuts, instead of only where it is cut
 const isVolume = s => s.at && 'range' in s.at

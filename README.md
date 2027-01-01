@@ -52,6 +52,7 @@ What is shown is a scene, which is a small JSON file:
 | `gamut` | 3D, 2D, CIE | All colors of a gamut, or of a brighter one with a `peak` luminance, such as in HDR |
 | `slice` | 3D | A slice through a gamut, with or without a `border` |
 | `volume` | 3D | What is left of a gamut after cutting it, with the same fields as `cut` |
+| `area` | 2D | A part of a gamut, with `ranges` for the channels that the slice shows |
 | `colors` | 3D, 2D, CIE | Colors, which can be connected |
 | `interpolate` | 3D, 2D, CIE, channels | What `range()` and `steps()` do |
 | `gamut-map` | 3D, 2D, CIE | Where `toGamut()` takes colors |
@@ -65,6 +66,10 @@ What is shown is a scene, which is a small JSON file:
 In 3D, `cut` opens up every `gamut`, at a value of a channel, or `through` a color. With a `range`, such as `[330, 90]` for
 hues, it leaves only what is in between. `flip` shows the other side, or everything but the range.
 Slices and volumes have cuts of their own, and with `all`, that of the scene cuts them as well.
+
+In 2D, an `area` can have a range for each channel, such as `"ranges": {"l": [0.45, 0.7], "c": [0.08, 0.16]}`, and `flip`
+shows everything but that. Spaces like Oklab also have `chroma` for slices through hue. Areas are on top of gamuts, so one
+with a low `opacity` shows where the area is.
 
 Every layer can have a `title`, which is what it is called in the window, and in legends. In the window, use its pencil, or
 double-click its name. The edge of the controls can be dragged to make them wider.

@@ -19,7 +19,7 @@ import {WHITE_POINTS, brighten, encode, flatten, lift, region, wavelength} from 
 import {BEYOND, along, describePath, plotChannels, plotContrast, plotGamutSweep, spots} from './charts.js'
 import * as contours from './contours.js'
 import {Path, ease} from './curves.js'
-import {CHOICES, LAYERS, LAYOUTS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
+import {CHOICES, KINDS, LAYERS, LAYOUTS, Layer, SOLID, SceneError, checkMapping, parse} from './fields.js'
 import {
   SDR,
   Surface,
@@ -115,6 +115,27 @@ function plotVolume(layer, scene) {
     tint: shade(layer, 'color', scene),
     slice: {channel, at: through ? reach(channel, through, scene.space) : layer.at, range: span, flip}
   }
+}
+
+function plotArea(layer, scene) {
+  // Areas are what is between some values of the channels that a slice shows, so only check those
+  checkPeak(layer.peak)
+  const {names, kind} = LAYOUTS[scene.space]
+  // A slice through hue shows chroma, which spaces like Oklab don't have as a channel
+  const known = [...names, ...kind === 'lab' ? ['chroma'] : []]
+  const [test, expected] = KINDS.span
+  for (const [name, span] of Object.entries(layer.ranges)) {
+    if (!known.includes(name)) {
+      throw new SceneError(`'ranges' cannot have '${name}', only: ${known.join(', ')}`)
+    }
+    if (!test(span)) {
+      throw new SceneError(`The range of ${name} should be ${expected}, not ${JSON.stringify(span)}`)
+    }
+    if (span && span[0] > span[1] && !(kind === 'polar' && name === names[0])) {
+      throw new SceneError(`The range of ${name} should go from the lowest to the highest value, only hues go around`)
+    }
+  }
+  return {tint: shade(layer, 'color', scene)}
 }
 
 function plotColors(layer, scene) {
@@ -373,6 +394,18 @@ Object.assign(LAYERS, {
     within: ['choice', '', 'limits'],
     peak: ['number?', null]
   }, {solid: true}),
+  'area': new Layer(plotArea, ['2d'], {
+    gamut: ['choice', 'srgb', 'gamuts'],
+    ranges: ['options', {}],
+    flip: ['bool', false],
+    opacity: ['unit', 1],
+    color: ['shade', ''],
+    border: ['bool', true],
+    within: ['choice', '', 'limits'],
+    peak: ['number?', null],
+    thickness: ['times', 1]
+  // Its border is that of a gamut, which has no border of its own in 2D either
+  }, {lines: false, solid: true}),
   'colors': new Layer(plotColors, SOLID, {
     colors: ['colors', ['red', 'lime', 'blue']],
     connect: ['bool', false],

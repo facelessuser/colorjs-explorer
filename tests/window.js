@@ -992,6 +992,94 @@ const TESTS = {
     same([state().layers[1].channel, state().layers[1].range], ['l', null], 'volume in another space')
   },
 
+  async 'call things the same'() {
+    const named = () => [
+      $('cut-title').textContent,
+      document.querySelector('#layers .toggle').textContent,
+      control('Style', 'layers').selectedOptions[0].text
+    ]
+    await show({layers: [{type: 'gamut', style: 'cloud'}]})
+    same(named(), ['Cut', 'gamut · srgb · cloud', 'cloud'], 'names in 3D')
+    set(control('View'), '2d')
+    await settle()
+    same(named(), ['Cut', 'gamut · srgb · fill', 'fill'], 'names in 2D')
+  },
+
+  async 'limit an area'() {
+    const layers = [{type: 'gamut', color: 'gray', opacity: 0.3}, {type: 'area'}]
+    await show({view: '2d', space: 'oklch', cut: {channel: 'h', at: 30}, layers})
+    const parts = () => [...document.querySelectorAll('#layers .span input')]
+    const pull = (i, value) => {
+      parts()[i].value = value
+      parts()[i].dispatchEvent(new Event('input', {bubbles: true}))
+    }
+    const ranges = () => state().layers[1].ranges
+    const data = () => drawn().sheet.fills.find(f => f.solid.layer.type === 'area').data
+    const ends = d => {
+      const values = [...data()].filter((_, i) => i % 6 === d)
+      return [Math.min(...values), Math.max(...values)]
+    }
+    same([ranges(), parts().length, has('Limit c', 'layers'), has('Limit h', 'layers')], [{}, 0, true, false], 'limits')
+
+    // Only what is shown can be limited, and each channel on its own
+    control('Limit l', 'layers').focus()
+    set(control('Limit l', 'layers'), true)
+    await settle()
+    same([ranges(), parts().length, document.activeElement.checked], [{l: [0.25, 0.75]}, 3, true], 'first limit')
+    set(control('Limit c', 'layers'), true)
+    await settle()
+    same([Object.keys(ranges()), parts().length], [['l', 'c'], 6], 'both limits')
+    ends(1).forEach((v, i) => near(v, [0.25, 0.75][i], 'lightness that is drawn', 1e-3))
+
+    // Dragging doesn't need anything else, and one end stops at the other
+    pull(1, 0.1)
+    pull(2, 0.12)
+    await settle()
+    same(ranges().c, [0.1, 0.12], 'range that was dragged')
+    ends(0).forEach((v, i) => near(v, [0.1, 0.12][i], 'chroma that is drawn', 1e-3))
+    pull(1, 0.2)
+    await settle()
+    check(ranges().c[0] < 0.12 && ranges().c[1] === 0.12, `It should stop at the other one, not be ${ranges().c}`)
+    set(parts()[0], '0.05; 0.1')
+    await settle()
+    ends(0).forEach((v, i) => near(v, [0.05, 0.1][i], 'chroma that was typed', 1e-3))
+    near(Number(parts()[1].value), 0.05, 'slider', 1e-3)
+    set(parts()[0], '0.1; 0.05')
+    await settle()
+    check($('layers').textContent.includes('from the lowest to the highest'), 'It should say what is wrong')
+    set(parts()[0], '0.05; 0.1')
+    await settle()
+
+    // What is held by another slice isn't shown, but still there once it is
+    set($('cut-channel'), 'l')
+    await settle()
+    same([has('Limit l', 'layers'), has('Limit h', 'layers'), has('Limit c', 'layers')], [false, true, true], 'others')
+    same([ranges().l, ranges().c], [[0.25, 0.75], [0.05, 0.1]], 'what is kept')
+    // Hues go around
+    set(control('Limit h', 'layers'), true)
+    await settle()
+    set(parts()[0], '330; 90')
+    await settle()
+    same(ranges().h, [330, 90], 'hues')
+    check(ends(0)[0] > -1e-3, 'Only hues on the right should be drawn')
+
+    // Without a value, there is no limit
+    set(parts()[0], '')
+    await settle()
+    same([ranges().h, control('Limit h', 'layers').checked], [undefined, false], 'limit that is gone')
+    set(control('Limit c', 'layers'), false)
+    await settle()
+    same(Object.keys(ranges()), ['l'], 'limit that was turned off')
+    set(control('Space'), 'oklab')
+    await settle()
+    same(ranges(), {}, 'limits in another space')
+    set($('cut-channel'), 'hue')
+    await settle()
+    set(control('Limit chroma', 'layers'), true)
+    await settle()
+    check(ranges().chroma[1] > ranges().chroma[0], 'Chroma should have a limit')
+  },
+
   async 'hide and show the controls'() {
     await show({})
     const canvas = $('scene')
@@ -2815,6 +2903,8 @@ async function reloaded(before) {
   same(control('Focus').value, 'nope', 'focus')
   check($('status').textContent.includes('not a recognized color'), 'It should say what is wrong')
   set(control('Focus'), '')
+  // Nothing was drawn yet, as there was something wrong with it
+  await until(() => drawn()?.scene, 'there is something to see')
   await settle()
   same(drawn().scene.camera, state().camera, 'camera that is drawn')
 }

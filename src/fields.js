@@ -226,7 +226,7 @@ const listOf = (v, test) => Array.isArray(v) && v.every(test)
 const isWhole = (v, low, high) => Number.isInteger(v) && v >= low && v <= high
 const isUnit = v => isNumber(v) && v >= 0 && v <= 1
 
-const KINDS = {
+export const KINDS = {
   'text': [isText, 'text'],
   // Whether it is one that is known is only checked where it is used, as it can also be empty
   'color': [isText, 'a color'],

@@ -2,7 +2,7 @@
 // goes, and the renderer does the drawing.
 
 import {AXES, FONT, MONO, TAU, THEMES, angle, angleStep, clamp, css, gray, niceStep, rim, tidy} from '/common.js'
-import {slice} from '/geometry.js'
+import {between, combine, hem, slice, trim, turning} from '/geometry.js'
 
 // How many numbers there are for a mark
 export const MARK_SIZE = 11
@@ -10,6 +10,11 @@ export const MARK_SIZE = 11
 const BEARINGS = 1440
 // How much directions can be off by due to rounding
 const SLACK = 1e-5
+// How close to the middle there is no hue anymore
+const CLOSE = 1e-5
+// How many hues a straight line can go through, and how far off they can be halfway, before it has to be split
+const WIDE = TAU / 36
+const OFF = TAU / 1440
 
 // Which wavelengths to name if there isn't room for all of them
 const RANK = [50, 20, 10, 5, 1]
@@ -25,6 +30,18 @@ const inside = (points, x, y) => {
     }
   }
   return result
+}
+
+const bend = (ax, ay, bx, by) => {
+  // How many hues a line goes through if that bends it too much once hue has an axis of its own, or nothing if not
+  const a = Math.sqrt(ax * ax + ay * ay)
+  const b = Math.sqrt(bx * bx + by * by)
+  if (Math.min(a, b) < CLOSE) {
+    // The middle is in every direction, so that is straight
+    return 0
+  }
+  const wide = Math.atan2(Math.abs(ax * by - ay * bx), ax * bx + ay * by)
+  return wide > WIDE || wide * Math.abs(a - b) / (a + b) / 2 > OFF ? wide : 0
 }
 
 // For lines in front of all the colors of a CIE diagram, `#606060`
@@ -196,7 +213,11 @@ export class Flat {
   build() {
     const {renderer} = this
     const {scene: {cut, plane}} = renderer
-    const key = JSON.stringify([cut, plane.opposite, plane.even, plane.polar])
+    // Areas are only a part of what is there, so they are on top of it
+    const isArea = ({layer}) => layer.type === 'area'
+    const solids = [false, true].flatMap(last => renderer.bySize.filter(s => isArea(s) === last))
+    const areas = solids.filter(isArea).map(({layer: {ranges, flip}}) => [ranges, flip])
+    const key = JSON.stringify([cut, plane.opposite, plane.even, plane.polar, areas])
     if (this.key === key) {
       return
     }
@@ -208,7 +229,7 @@ export class Flat {
 
     // Which side is cut away doesn't matter here
     const cuts = this.way.tube ? Object.assign([0, 0, 0, 0], {radius: this.level() * renderer.fit.scale[0]}) : renderer.plane()
-    const pieces = renderer.bySize.map(s => ({solid: s, ...slice(s, cuts, s.layer.style !== 'wire')}))
+    const pieces = solids.map(s => ({solid: s, ...slice(s, cuts, s.layer.style !== 'wire')}))
     if (this.way.even) {
       // The first one decides, all others are relative to it
       const first = pieces.find(p => p.solid === renderer.solids[0])
@@ -265,15 +286,22 @@ export class Flat {
     }
 
     this.fills = pieces.map(({solid, cap, outline}) => {
-      const data = cap ? lay(cap, 3, false) : new Float32Array(0)
+      let data = cap ? lay(cap, 3, false) : new Float32Array(0)
       if (this.edge && solid === renderer.solids[0]) {
         this.contain(data)
+      }
+      const lines = [this.enclose(outline, lay(outline, 2, true))]
+      if (isArea(solid)) {
+        const limits = this.limit(solid.layer)
+        lines.push(hem(data, limits))
+        lines[0] = trim(lines[0], 2, limits)
+        data = trim(data, 3, limits)
       }
       return {
         solid,
         data,
         fill: renderer.buffer('solid', data),
-        outline: renderer.buffer('line', this.enclose(outline, lay(outline, 2, true)))
+        outline: renderer.buffer('line', lines.length > 1 ? new Float32Array(lines.flatMap(l => [...l])) : lines[0])
       }
     })
     this.lights = this.way.chart ? this.shine(seen) : []
@@ -293,6 +321,24 @@ export class Flat {
     // Names that are not at a mark may be past everything else, and are left out if they don't fit
     renderer.names.filter(n => n.middle).forEach(n => this.moved(n.set.data.slice(0, 3), 3, seen))
     this.measure(seen)
+  }
+
+  limit({ranges, flip}) {
+    // Get what the ranges of an area leave, those of channels that are not shown making no difference
+    const {both, names, tube, unrolled, wheel} = this.way
+    const {kind, turn} = this.renderer.layout
+    const reach = bearing => this.edge ? this.reach(bearing) : 1
+    const values = [
+      u => u,
+      wheel ? (u, v) => Math.sqrt(u * u + v * v) * (this.edge ? reach(Math.atan2(v, u)) : 1) :
+        unrolled && !tube ? (u, v) => v * reach(u / turn * TAU) : (_, v) => v
+    ]
+    const parts = names.map((name, i) => {
+      const range = ranges[name]
+      return !range ? null : kind === 'polar' && name === this.renderer.layout.names[0] ?
+        turning(range, turn, wheel) : between(values[i], range, !i && both)
+    })
+    return combine(parts.filter(Boolean), flip)
   }
 
   contain(data) {
@@ -471,27 +517,94 @@ export class Flat {
     })
   }
 
-  unroll(data, corners, seen, jumps = true) {
+  split(data) {
+    // Straight lines are bent once hue has an axis of its own, the more so the closer to the middle they are. So split
+    // triangles until it makes no difference. Those that share a side split it in the same way, as all that matters for
+    // that is the side itself. Gray isn't always exactly in the middle, so that can also be inside of a triangle.
+
+    const {scale, mid} = this.renderer.fit
+    const [x, y] = [0, 1].map(d => -mid[d] * scale[d])
+    const ratio = scale[0] / scale[1]
+    const along = (a, b, t) => a.map((v, d) => v + (b[d] - v) * t)
+    const far = ([u, v]) => Math.hypot(u - x, (v - y) * ratio)
+    const more = []
+    const divide = corners => {
+      const bent = corners.map(([u, v], k) => {
+        const [p, q] = corners[(k + 1) % 3]
+        return bend(u - x, (v - y) * ratio, p - x, (q - y) * ratio)
+      })
+      // The one with the most hues has to be first, or others are split over and over without getting anywhere
+      const k = bent.indexOf(Math.max(...bent))
+      if (!bent[k]) {
+        more.push(...corners.flat())
+        return
+      }
+      const [a, b, c] = [0, 1, 2].map(n => corners[(k + n) % 3])
+      // Halfway in between both directions
+      const half = along(a, b, far(a) / (far(a) + far(b)))
+      divide([a, half, c])
+      divide([half, b, c])
+    }
+    // Almost all of them are left as they are
+    const kept = new Float32Array(data.length)
+    let size = 0
+    for (let i = 0; i < data.length; i += 18) {
+      const ax = data[i] - x
+      const ay = (data[i + 1] - y) * ratio
+      const bx = data[i + 6] - x
+      const by = (data[i + 7] - y) * ratio
+      const cx = data[i + 12] - x
+      const cy = (data[i + 13] - y) * ratio
+      if (!bend(ax, ay, bx, by) && !bend(bx, by, cx, cy) && !bend(cx, cy, ax, ay)) {
+        for (let k = 0; k < 18; k++) {
+          kept[size++] = data[i + k]
+        }
+        continue
+      }
+      const corners = [0, 6, 12].map(k => [...data.subarray(i + k, i + k + 6)])
+      // How much each corner counts in the middle, all of them being on the same side if it is inside
+      const weights = [bx * cy - by * cx, cx * ay - cy * ax, ax * by - ay * bx]
+      if (corners.every(p => far(p) >= CLOSE) && (weights.every(w => w > 0) || weights.every(w => w < 0))) {
+        const sum = weights[0] + weights[1] + weights[2]
+        const middle = corners[0].map((_, d) => corners.reduce((v, p, k) => v + p[d] * weights[k] / sum, 0))
+        corners.forEach((p, k) => divide([middle, p, corners[(k + 1) % 3]]))
+      } else {
+        divide(corners)
+      }
+    }
+    if (size === data.length) {
+      return data
+    }
+    const all = new Float32Array(size + more.length)
+    all.set(kept.subarray(0, size))
+    all.set(more, size)
+    return all
+  }
+
+  unroll(given, corners, seen, jumps = true) {
     // Give hue an axis of its own. Hues don't end, but an axis does, so whatever crosses its end is drawn at both ends.
 
     const {renderer: {fit: {scale, mid}, layout: {turn}}} = this
+    const data = corners === 3 ? this.split(given) : given
     const span = corners * 6
     const out = []
     const spots = Array.from({length: corners}, () => [0, 0, 0])
     const put = (i, u, v) => out.push(u, v, 0, data[i + 3], data[i + 4], data[i + 5])
     for (let i = 0; i < data.length; i += span) {
-      let most = 0
       const radii = spots.map((spot, k) => {
         for (let d = 0; d < 3; d++) {
           spot[d] = data[i + k * 6 + d] / scale[d] + mid[d]
         }
-        const r = Math.sqrt(spot[0] * spot[0] + spot[1] * spot[1])
-        most = Math.max(most, r)
-        return r
+        return Math.sqrt(spot[0] * spot[0] + spot[1] * spot[1])
       })
-      const flat = spots.map(spot => this.flatten(spot))
       // What is in the middle has no hue, so it is wherever the others are
-      const middle = radii.findIndex(r => r < most * 0.01)
+      const isMiddle = r => r * scale[0] < CLOSE
+      const middle = radii.findIndex(isMiddle)
+      if (corners === 3 && radii.filter(isMiddle).length > 1) {
+        // All of it is in a single direction, and next to it is another one that gets everything down to the middle
+        continue
+      }
+      const flat = spots.map(spot => this.flatten(spot))
       const first = middle === 0 ? 1 : 0
       const hue = flat[first][0]
       let low = Infinity
@@ -741,7 +854,7 @@ export class Flat {
       }
       if (s.layer.style === 'wire') {
         paint(outline, {line: 2 * s.thick, round: 1, tint: tint(s) || ink})
-      } else if (s.layer.style === 'solid') {
+      } else if (s.layer.style === 'solid' || s.layer.border) {
         paint(outline, {line: 1.5 * s.thick, round: 1, tint: ink})
       }
     }

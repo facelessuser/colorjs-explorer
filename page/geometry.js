@@ -264,6 +264,188 @@ export function slice(solid, cut, fill) {
   return {cap, outline: out.slice(0, size)}
 }
 
+// ---- Trimming ----
+
+// What is left of something flat is told by pieces, each being a list of functions that are 0 or more for everything that
+// is in all of them. Pieces never overlap, and everything that is in any of them is left. Borders are where one function is
+// 0 while others, if there are any, are 0 or more.
+
+const not = f => (u, v) => -f(u, v)
+
+export function between(value, [low, high], mirrored = false) {
+  // Everything for which a value is in a range, or if it is mirrored, in the same range below 0
+  const [above, below] = [(u, v) => value(u, v) - low, (u, v) => high - value(u, v)]
+  if (!mirrored) {
+    return {inside: [[above, below]], outside: [[not(above)], [not(below)]], borders: [[above], [below]]}
+  }
+  const [over, under] = [(u, v) => -value(u, v) - low, (u, v) => high + value(u, v)]
+  const far = {outside: [[not(below)], [not(under)]], borders: [[below], [under]]}
+  return low <= 0 ? {inside: [[below, under]], ...far} : {
+    inside: [[above, below], [over, under]],
+    outside: [[not(above), not(over)], ...far.outside],
+    borders: [[above], [over], ...far.borders]
+  }
+}
+
+export function turning([from, to], turn, wheel) {
+  // Everything that is between two hues, which are either directions, or if it isn't a wheel, go from left to right
+
+  const wrap = v => (v % turn + turn) % turn
+  const [start, wide] = [wrap(from), wrap(to - from)]
+  if (Math.abs(to - from) >= turn || !wide) {
+    return null
+  }
+  if (!wheel) {
+    const end = start + wide
+    const [after, before] = [u => u - start, u => (end > turn ? end - turn : end) - u]
+    const [one, several] = [[[after, before]], [[after], [before]]]
+    const [rest, others] = [[[not(after), not(before)]], [[not(after)], [not(before)]]]
+    return end > turn ? {inside: several, outside: rest, borders: several} : {inside: one, outside: others, borders: several}
+  }
+  const ray = hue => {
+    const [x, y] = [Math.cos(hue / turn * Math.PI * 2), Math.sin(hue / turn * Math.PI * 2)]
+    return [(u, v) => x * v - y * u, (u, v) => x * u + y * v]
+  }
+  const [[after, ahead], [past, forward]] = [ray(from), ray(to)]
+  const before = not(past)
+  const wedge = (a, b, narrow) => narrow ? [[a, b]] : [[a], [not(a), b]]
+  return {
+    inside: wedge(after, before, wide <= turn / 2),
+    outside: wedge(past, not(after), wide >= turn / 2),
+    borders: [[after, ahead], [past, forward]]
+  }
+}
+
+export function combine(parts, flip) {
+  // What is in all parts, or if it is flipped, everything else
+  const both = (a, b) => a.flatMap(p => b.map(q => [...p, ...q]))
+  const all = {inside: [[]], outside: [], borders: []}
+  const {inside, outside, borders} = parts.reduce((a, b) => ({
+    inside: both(a.inside, b.inside),
+    outside: [...a.outside, ...both(a.inside, b.outside)],
+    borders: [...both(a.borders, b.inside), ...both(b.borders, a.inside)]
+  }), all)
+  return {pieces: flip ? outside : inside, borders}
+}
+
+function meet(a, b, f, high, low) {
+  // Get where a function is 0 on the way from one corner to another, going the same way for all that share both of them
+  if (high < low) {
+    return meet(b, a, f, low, high)
+  }
+  let [t0, t1, f0, f1] = [0, 1, high, low]
+  let t = 0
+  for (let i = 0; i < 8; i++) {
+    t = t0 + (t1 - t0) * f0 / (f0 - f1)
+    const at = f(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+    // Most are straight, and already there
+    if (Math.abs(at) <= 1e-6 * (high - low)) {
+      break
+    }
+    ;[t0, f0, t1, f1] = at > 0 ? [t, at, t1, f1] : [t0, f0, t, at]
+  }
+  return a.map((v, d) => v + (b[d] - v) * t)
+}
+
+function keep(corners, piece) {
+  // Get what a piece leaves of a polygon, or of a line if there are only two corners
+  let left = corners
+  for (const f of piece) {
+    const values = left.map(([u, v]) => f(u, v))
+    if (values.every(v => v >= 0)) {
+      continue
+    }
+    if (values.every(v => v <= 0)) {
+      return []
+    }
+    const next = []
+    for (let i = 0; i < left.length; i++) {
+      if (values[i] >= 0) {
+        next.push(left[i])
+      }
+      const n = (i + 1) % left.length
+      // A line doesn't go back to where it started
+      if ((left.length > 2 || !i) && (values[i] > 0 && values[n] < 0 || values[i] < 0 && values[n] > 0)) {
+        next.push(meet(left[i], left[n], f, values[i], values[n]))
+      }
+    }
+    left = next
+  }
+  return left
+}
+
+function tally(data, start, corners, f) {
+  // How many corners a function keeps
+  let kept = 0
+  for (let k = start; k < start + corners * 6; k += 6) {
+    kept += f(data[k], data[k + 1]) >= 0
+  }
+  return kept
+}
+
+const shapeAt = (data, start, corners) => (
+  Array.from({length: corners}, (_, k) => [...data.subarray(start + k * 6, start + k * 6 + 6)])
+)
+
+export function trim(data, corners, {pieces}) {
+  // Trim triangles, or lines, which have 6 values for each of their corners. This runs for every step that something is
+  // dragged, and almost all of them are either left as they are, or gone, so only take apart those that are neither.
+
+  const out = []
+  const span = corners * 6
+  for (let i = 0; i < data.length; i += span) {
+    for (const piece of pieces) {
+      let whole = true
+      let gone = false
+      for (const f of piece) {
+        const kept = tally(data, i, corners, f)
+        whole &&= kept === corners
+        gone ||= !kept
+        if (gone) {
+          break
+        }
+      }
+      if (gone) {
+        continue
+      }
+      if (whole) {
+        for (let k = i; k < i + span; k++) {
+          out.push(data[k])
+        }
+        break
+      }
+      const left = keep(shapeAt(data, i, corners), piece)
+      for (let k = corners - 1; k < left.length; k++) {
+        out.push(...left[0], ...corners === 3 ? left[k - 1] : [], ...left[k])
+      }
+    }
+  }
+  return new Float32Array(out)
+}
+
+export function hem(data, {borders}) {
+  // Get the lines along which triangles are trimmed
+  const out = []
+  for (let i = 0; i < data.length; i += 18) {
+    for (const [f, ...others] of borders) {
+      if (tally(data, i, 3, f) % 3 === 0) {
+        continue
+      }
+      const shape = shapeAt(data, i, 3)
+      const values = shape.map(([u, v]) => f(u, v))
+      const ends = shape.flatMap((a, k) => {
+        const n = (k + 1) % 3
+        return values[k] >= 0 === values[n] >= 0 ? [] : [meet(a, shape[n], f, values[k], values[n])]
+      })
+      const left = keep(ends, others)
+      if (left.length === 2) {
+        out.push(...left.flatMap(([u, v]) => [u, v, 0, 0, 0, 0]))
+      }
+    }
+  }
+  return new Float32Array(out)
+}
+
 // ---- Finding ----
 
 // Triangles grouped by where they are, by the places of their corners
