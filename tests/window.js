@@ -190,15 +190,18 @@ const extent = ([a, b]) => b - a
 // Ranges are only as exact as they need to be
 const alike = (a, b, text) => a.forEach((v, i) => near(v, b[i], text, extent(b) * 2e-3))
 
-function scroll(deltaY) {
+function scroll(deltaY, options = {}) {
   const {left, top, width, height} = $('scene').getBoundingClientRect()
   $('scene').dispatchEvent(new WheelEvent('wheel', {
     deltaY,
     clientX: left + width / 2,
     clientY: top + height / 2,
-    cancelable: true
+    cancelable: true,
+    ...options
   }))
 }
+
+const squeeze = deltaY => scroll(deltaY, {ctrlKey: true})
 
 const press = (key, options = {}) => $('scene').dispatchEvent(new KeyboardEvent('keydown', {key, cancelable: true, ...options}))
 
@@ -538,6 +541,9 @@ const TESTS = {
     await settle()
     scroll(-300)
     await settle()
+    near(drawn().stage.frame.reach, reach, 'reach after scrolling', reach * 1e-6)
+    squeeze(-15)
+    await settle()
     const {frame} = drawn().stage
     check(frame.whole && frame.reach < reach, 'It should be round after zooming in')
     const {x, y} = state().plane
@@ -561,8 +567,15 @@ const TESTS = {
     same(drawn().scene.plane, moved, 'plane that is drawn')
     scroll(-300)
     await settle()
+    same(state().plane, moved, 'plane after scrolling')
+    scroll(-300, {metaKey: true})
+    await settle()
     const zoomed = state().plane.x
-    check(zoomed[1] - zoomed[0] < (x[1] - x[0]) * 0.7, 'Scrolling should zoom in')
+    check(zoomed[1] - zoomed[0] < (x[1] - x[0]) * 0.7, 'Scrolling should zoom in with a key')
+    // Mice that scroll in large steps don't go too far
+    scroll(-300, {ctrlKey: true})
+    await settle()
+    near(extent(state().plane.x) / extent(zoomed), Math.exp(-0.15), 'how much closer a single step gets', 0.01)
     $('scene').dispatchEvent(new MouseEvent('dblclick'))
     await settle()
     same(state().plane.x, null, 'range after a double click')
@@ -660,7 +673,7 @@ const TESTS = {
       same([$('lock').disabled, $('lock').ariaPressed], [false, 'false'], 'lock')
       // Moving, and zooming everything, doesn't stretch
       drag(20, 0, {shiftKey: true})
-      scroll(-50)
+      squeeze(-5)
       await settle()
       same(state().plane.stretch, false, 'stretched after moving')
       $('home').click()
@@ -798,7 +811,7 @@ const TESTS = {
     // Nothing happens while there is something new to draw
     drawn().stage.reset()
     drag(50, 0)
-    scroll(100)
+    squeeze(10)
     press('+')
     press('ArrowLeft')
     same(problems, [], 'problems')
@@ -819,12 +832,12 @@ const TESTS = {
   async 'moves add up'() {
     // Whether each is drawn or not before the next must not make a difference
     for (const [scene, moves] of [
-      [{view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}, ['ArrowLeft', 'ArrowUp', '+', 'scroll', 'ArrowLeft']],
+      [{view: '2d', space: 'oklab', cut: {channel: 'l', at: 0.7}}, ['ArrowLeft', 'ArrowUp', '+', 'pinch', 'ArrowLeft']],
       // A wheel
-      [{view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}}, ['+', 'scroll', '+']],
+      [{view: '2d', space: 'oklch', cut: {channel: 'l', at: 0.7}}, ['+', 'pinch', '+']],
       [{view: 'cie'}, ['ArrowLeft', '+', 'ArrowLeft']]
     ]) {
-      const go = move => move === 'scroll' ? scroll(-100) : press(move)
+      const go = move => move === 'pinch' ? squeeze(-10) : press(move)
       await show(scene)
       for (const move of moves) {
         go(move)

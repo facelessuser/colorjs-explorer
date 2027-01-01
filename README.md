@@ -74,7 +74,7 @@ asks whether to keep them. Below "Scene as JSON" is "Copy command", which copies
 window, for Bash and Zsh, PowerShell, or Command Prompt. Use it in the folder of this project. "Load JSON from a link"
 replaces the scene with one from somewhere else, such as a gist or a file on GitHub. The site has to let other pages read it.
 
-To look around, drag, scroll, or use two fingers. The tools in the corner of the window decide what dragging does: rotate,
+To look around, drag, scroll, or use two fingers. In everything but 3D, scrolling only zooms while holding Ctrl or Cmd. The tools in the corner of the window decide what dragging does: rotate,
 orbit, zoom, or move in 3D, and zoom to a range or a box, or move, in everything else. Holding Shift moves with any of them.
 In 3D, the play button keeps rotating the scene around the vertical axis, until it is used again.
 

@@ -2526,8 +2526,14 @@ function interact() {
     look()
   })
   canvas.addEventListener('wheel', e => {
+    // Dragging is what zooms in 2D, so only scrolling doesn't, as it is easy to do by accident. Browsers say that Ctrl is
+    // held when pinching on a trackpad, which comes in a lot smaller steps than those of a mouse that scrolls.
+    const wanted = e.ctrlKey || e.metaKey
+    if (renderer.is2D && !wanted) {
+      return
+    }
     e.preventDefault()
-    const factor = Math.exp(e.deltaY * (e.ctrlKey ? 0.01 : 0.0015))
+    const factor = Math.exp(e.ctrlKey ? clamp(e.deltaY * 0.01, -0.15, 0.15) : e.deltaY * 0.0015)
     if (renderer.is2D) {
       const box = canvas.getBoundingClientRect()
       magnify(factor, (e.clientX - box.left) / upscale(), (e.clientY - box.top) / upscale())
