@@ -277,6 +277,11 @@ test('a brighter gamut has more colors that are just as bright', () => {
   assert(outline({peak: 812, luminance: [4]}).error.includes('between 0 and 4,'))
   assert(outline({peak: 812, lightness: [180]}).error.includes('Lightness should be between 0 and'))
   assert(outline({peak: 0}).error.includes('more than 0'))
+  for (const type of ['slice', 'volume']) {
+    const [bad, good] = [0, 1000].map(peak => plot(normalize({space: 'oklch', layers: [{type, peak}]})).plots[0])
+    assert(bad.error.includes('more than 0'), type)
+    assert(!good.error, type)
+  }
 })
 
 test('slices can go without a border', () => {

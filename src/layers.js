@@ -49,13 +49,17 @@ import {brief, mixed, pairwise, range} from './util.js'
 // Get the CIE lightness of a luminance
 const dim = y => values(make('xyz-d65', [0, y, 0]), 'lab-d65')[0]
 
+function checkPeak(peak) {
+  if (peak !== null && peak <= 0) {
+    throw new SceneError(`'peak' should be more than 0, not ${peak}`)
+  }
+}
+
 function plotGamut(layer, scene) {
   // Solids are sampled separately, all that is needed is their color, if they were given one
   const tint = shade(layer, 'color', scene)
   const {gamut, style, opacity, peak} = layer
-  if (peak !== null && peak <= 0) {
-    throw new SceneError(`'peak' should be more than 0, not ${peak}`)
-  }
+  checkPeak(peak)
   if (scene.view !== 'cie') {
     return {tint}
   }
@@ -92,7 +96,8 @@ function plotGamut(layer, scene) {
 
 function plotSlice(layer, scene) {
   // Slices are cut out of a gamut that is sampled separately, all that is needed is where, and their color
-  const {channel, through} = layer
+  const {channel, through, peak} = layer
+  checkPeak(peak)
   return {
     tint: shade(layer, 'color', scene),
     slice: {channel, at: through ? reach(channel, through, scene.space) : layer.at}
@@ -101,7 +106,8 @@ function plotSlice(layer, scene) {
 
 function plotVolume(layer, scene) {
   // Volumes are what a cut leaves of a gamut, which works the same way as the cut of the scene
-  const {channel, through, range: span, flip} = layer
+  const {channel, through, range: span, flip, peak} = layer
+  checkPeak(peak)
   if (span && span[0] > span[1] && LAYOUTS[scene.space].cuts[channel] >= 0) {
     throw new SceneError(`'range' should go from the lowest to the highest value of ${channel}, only hues go around`)
   }
@@ -351,7 +357,8 @@ Object.assign(LAYERS, {
     opacity: ['unit', 1],
     color: ['shade', ''],
     border: ['bool', true],
-    within: ['choice', '', 'limits']
+    within: ['choice', '', 'limits'],
+    peak: ['number?', null]
   }, {solid: true}),
   'volume': new Layer(plotVolume, ['3d'], {
     gamut: ['choice', 'srgb', 'gamuts'],
@@ -363,7 +370,8 @@ Object.assign(LAYERS, {
     opacity: ['unit', 1],
     color: ['shade', ''],
     border: ['bool', true],
-    within: ['choice', '', 'limits']
+    within: ['choice', '', 'limits'],
+    peak: ['number?', null]
   }, {solid: true}),
   'colors': new Layer(plotColors, SOLID, {
     colors: ['colors', ['red', 'lime', 'blue']],

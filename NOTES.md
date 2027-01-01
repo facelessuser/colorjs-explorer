@@ -33,7 +33,7 @@ Color.js has nothing to base these on. Adding the math here would only test the 
 | `filter`, and simulating color vision deficiencies | There are no filters |
 | `method` of `interpolate`, such as `natural` and `monotone` | Interpolation is always linear |
 | `trace` of `gamut-map` | It replaces functions of ColorAide while it runs, which modules in JavaScript do not allow. It needs a hook in Color.js. |
-| Tone mapping: the `tone-map` layer and its charts | There is no tone mapping. `peak` of `gamut` was ported. |
+| Tone mapping: the `tone-map` layer and its charts | There is no tone mapping. `peak` of gamuts, slices, and volumes was ported. |
 | Pointer's gamut, MacAdam limits, and the visible spectrum as a gamut | They do not exist |
 | CMYK, and holding a second channel in 2D | All spaces of Color.js have three channels |
 | `--extras`, and a `Color` class of your own | `--color FOLDER` takes its place |
