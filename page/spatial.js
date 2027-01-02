@@ -7,6 +7,8 @@ import {beyond, center, crossing, seam, segments, slice, strike, turned, weave} 
 const TITLE = 56
 // How much room there is between what can be plotted and the grid and walls around it
 const PADDING = 0.08
+// How long it takes what rings stand for to fade from one place to the next, in milliseconds
+const FADE = 200
 
 // Whether a gamut is filled in where it is cut
 export const faced = ({type, style, face}) =>
@@ -86,10 +88,42 @@ export class Spatial {
     this.cut = {clip: [], both: false}
     // The same for slices and volumes, which are usually left alone
     this.also = {clip: [], both: false}
+    // How visible what the rings stand for is in every place that it is in, as it fades from one to the next
+    this.places = new Map()
+    this.faded = 0
   }
 
   reset() {
     this.built = false
+    // Something new is there right away
+    this.places.clear()
+  }
+
+  get fading() {
+    return this.places.size > 1
+  }
+
+  fade(place) {
+    // Get closer to only having what the rings stand for in one place
+    const {places} = this
+    const now = performance.now()
+    // It was not on its way before this, no matter how long ago that was
+    const step = this.fading ? (now - this.faded) / FADE : 0
+    this.faded = now
+    if (!places.size) {
+      places.set(place, 1)
+    }
+    if (!places.has(place)) {
+      places.set(place, 0)
+    }
+    for (const [k, v] of [...places]) {
+      const level = clamp(v + (k === place ? step : -step), 0, 1)
+      if (level || k === place) {
+        places.set(k, level)
+      } else {
+        places.delete(k)
+      }
+    }
   }
 
   // ---- Preparing ----
@@ -388,6 +422,12 @@ export class Spatial {
     pen.restore()
   }
 
+  place() {
+    // Which two hues what the rings stand for is between, at the front right
+    const {back} = this.renderer.view
+    return (Math.floor((Math.atan2(back[1], back[0]) + 0.75) / (TAU / 12)) + 12) % 12
+  }
+
   signs() {
     // Everything that is written around the grid, and where
 
@@ -395,7 +435,7 @@ export class Spatial {
     const along = (v, d) => this.renderer.along(v, d)
     const z = this.ground()
     const list = []
-    const write = (text, point, strong = false, beside = '') => list.push({text, point, strong, beside})
+    const write = (text, point, strong = false, level = 1) => list.push({text, point, strong, level})
     if (fit.kind === 'polar') {
       const [, reach] = this.edges()[0]
       const ring = (a, r) => [Math.cos(a) * r, Math.sin(a) * r, z]
@@ -405,10 +445,13 @@ export class Spatial {
       // Name the channels on the side that faces the camera
       const a = Math.atan2(back[1], back[0])
       write(names[0], ring(a, reach * 1.27), true)
-      const spoke = Math.round((a + 0.75) / (TAU / 12)) * TAU / 12
-      // The name of the channel is next to the last number
-      this.ticks(0).filter(v => v > 0)
-        .forEach((t, i, all) => write(tidy(t), ring(spoke, along(t, 0)), false, i === all.length - 1 ? names[1] : ''))
+      // Halfway between two lines, so that the name is never in line with the number of a hue
+      for (const [place, level] of this.fading ? this.places : [[this.place(), 1]]) {
+        const between = (place + 0.5) * TAU / 12
+        this.ticks(0).filter(v => v > 0)
+          .forEach(t => write(tidy(t), ring(between, along(t, 0)), false, level))
+        write(names[1], ring(between, reach * 1.13), true, level)
+      }
     } else {
       const [x, y] = this.edges()
       const near = [x, y].map((side, d) => side[back[d] > 0 ? 1 : 0])
@@ -429,22 +472,19 @@ export class Spatial {
     this.drawGrid(pen)
     pen.textAlign = 'center'
     const taken = []
-    for (const {text, point, strong, beside} of this.signs()) {
+    if (fit.kind === 'polar') {
+      this.fade(this.place())
+    }
+    for (const {text, point, strong, level} of this.signs()) {
       const [x, y, w] = project(point)
       if (w > 0.1) {
         pen.font = strong ? `700 15px ${MONO}` : `12px ${MONO}`
         pen.fillStyle = gray(strong ? theme.text : theme.muted)
+        pen.globalAlpha = level
         pen.fillText(text, x, y)
+        pen.globalAlpha = 1
         const half = pen.measureText(text).width / 2
         taken.push([x - half, x + half, y])
-        if (beside) {
-          pen.font = `700 15px ${MONO}`
-          pen.fillStyle = gray(theme.text)
-          pen.textAlign = 'left'
-          pen.fillText(beside, x + half + 7, y)
-          taken.push([x + half + 7, x + half + 7 + pen.measureText(beside).width, y])
-          pen.textAlign = 'center'
-        }
       }
     }
 

@@ -290,7 +290,7 @@ function paint() {
     const px = Math.max(2, window.devicePixelRatio || 1) * larger
     renderer.draw(view.clientWidth / larger, view.clientHeight / larger, px)
     showTools()
-    if (renderer.moving || spinning) {
+    if (renderer.moving || renderer.fading || spinning) {
       redraw()
     } else if (moving) {
       look()

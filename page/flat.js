@@ -1194,7 +1194,9 @@ export class Flat {
       const unit = place([1, 0])[0] - ox
       const reach = whole ? radius : Math.max(...[...x, ...y].map(Math.abs)) * Math.SQRT2
       const rings = this.edge ? [] : ticks([0, reach], reach * unit, 60).filter(v => v > 0 && v < reach * 0.95)
-      this.rings = whole ? rings.map(r => [tidy(r), ox + r * unit, oy + 11]) : []
+      // Halfway between two lines at the lower right, like they are in 3D
+      const diagonal = Math.SQRT1_2 * unit
+      this.rings = whole ? rings.map(r => [tidy(r), ox + r * diagonal, oy + r * diagonal]) : []
       for (const r of [...rings, reach]) {
         pen.moveTo(ox + r * unit, oy)
         pen.arc(ox, oy, r * unit, 0, TAU)

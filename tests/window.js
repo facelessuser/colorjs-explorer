@@ -1770,15 +1770,64 @@ const TESTS = {
   },
 
   async 'every ring has a number'() {
-    // The name of what they are for is next to the last one
     for (const [space, name, rings] of [['oklch', 'c', ['0.1', '0.2', '0.3']], ['hsv', 's', ['25', '50', '75', '100']]]) {
-      await show({space})
-      const signs = drawn().stage.signs()
-      const last = signs.findIndex(s => s.beside)
-      same(signs.slice(last + 1 - rings.length, last + 1).map(s => s.text), rings, `rings of ${space}`)
-      same(signs.filter(s => s.beside).map(s => s.beside), [name], `name in ${space}`)
-      check(!signs.some(s => s.text === name), `${space} should only have it once`)
+      for (const azimuth of [0, 100, 200, 290]) {
+        await show({space, camera: {azimuth}})
+        const {stage, view: {project}} = drawn()
+        const signs = stage.signs()
+        // What they are for is after the last one
+        const axis = signs.slice(-rings.length - 1)
+        same(axis.map(s => s.text), [...rings, name], `rings of ${space}`)
+        same(signs.filter(s => s.text === name).length, 1, `names in ${space}`)
+        for (const {text, point: at} of axis) {
+          // Halfway between two hues, which are 30 degrees apart
+          const hue = Math.atan2(at[1], at[0]) * 180 / Math.PI
+          near((hue + 360) % 30, 15, `hue of ${text} at ${azimuth}`, 0.01)
+          // In front of the middle, and to the right of it
+          const [x, y] = project(at)
+          const [middle, level] = project([0, 0, at[2]])
+          check(x > middle && y > level, `${text} should be at the front right at ${azimuth}`)
+        }
+      }
+      // They are in the same place in 2D
+      await show({view: '2d', space})
+      const {stage} = drawn()
+      const [ox, oy] = stage.place([0, 0])
+      check(stage.rings.length > 1, `${space} should have rings in 2D`)
+      for (const [text, x, y] of stage.rings) {
+        near(Math.atan2(y - oy, x - ox) * 180 / Math.PI, 45, `direction of ${text} in 2D`, 0.01)
+        near(Math.hypot(x - ox, y - oy), stage.place([Number(text), 0])[0] - ox, `distance of ${text} in 2D`, 0.5)
+      }
     }
+  },
+
+  async 'numbers of rings fade to the next place'() {
+    const names = () => {
+      const signs = drawn().stage.signs()
+      return signs.filter(s => s.text === 'c').map(s => s.level)
+    }
+    // They go somewhere else right before 17 degrees
+    await show({space: 'oklch', camera: {azimuth: 18}})
+    same(names(), [1], 'at first')
+    const box = control('Azimuth')
+    set(box, 19)
+    await frames()
+    same(names(), [1], 'in the same place')
+    const seen = []
+    set(box, 16)
+    await until(() => {
+      const levels = names()
+      seen.push(levels)
+      return seen.some(s => s.length > 1) && levels.length === 1
+    }, 'only the next place is left')
+    for (const levels of seen.filter(s => s.length > 1)) {
+      near(levels[0] + levels[1], 1, 'both of them together')
+    }
+    same(names(), [1], 'in the end')
+    check(!drawn().fading, 'It should be done')
+    // Something new is not on its way from anywhere
+    await show({space: 'oklch', camera: {azimuth: 50}})
+    same(names(), [1], 'in another scene')
   },
 
   async 'edges go with their color'() {

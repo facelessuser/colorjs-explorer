@@ -512,6 +512,11 @@ export class Renderer {
     return !this.is2D ? this.spatial : this.chart ? this.graph : this.sheet
   }
 
+  get fading() {
+    // Whether something that is written has yet to get to where it belongs
+    return this.stage === this.spatial && this.spatial.fading
+  }
+
   get is2D() {
     // Whether it is flat, CIE diagrams are as well
     return Boolean(this.scene) && this.scene.view !== '3d'
