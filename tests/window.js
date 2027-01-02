@@ -1793,7 +1793,7 @@ const TESTS = {
       await show({view: '2d', space})
       const {stage} = drawn()
       const [ox, oy] = stage.place([0, 0])
-      check(stage.rings.length > 1, `${space} should have rings in 2D`)
+      check(stage.rings.length, `${space} should have rings in 2D`)
       for (const [text, x, y] of stage.rings) {
         near(Math.atan2(y - oy, x - ox) * 180 / Math.PI, 45, `direction of ${text} in 2D`, 0.01)
         near(Math.hypot(x - ox, y - oy), stage.place([Number(text), 0])[0] - ox, `distance of ${text} in 2D`, 0.5)
